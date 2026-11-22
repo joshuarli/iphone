@@ -1,0 +1,54 @@
+# Upstream sources and adaptations
+
+This project contains adapted code from two MIT-licensed projects. Their full
+license notices are preserved verbatim in `THIRD_PARTY_LICENSES-rustunes.txt`
+and `THIRD_PARTY_LICENSES-idevice.txt`. The signing test fixture and the audio
+fixtures are licensed as described in `tests/fixtures/AUDIO_FIXTURES.md`.
+
+## fbiba/rustunes
+
+- Revision: `70345d15f4727179c43d4e5a17d633825ccbd4dd`
+- License: MIT, Copyright (c) 2026 Feim Biba.
+- Source paths and what was adapted:
+
+| Upstream path | Local path | Substantive adaptation |
+| --- | --- | --- |
+| `crates/music-protocol/src/protocol/framing.rs` | `src/atc/mod.rs` (`Client`) | Replaced the Tokio `ReadWrite` stream and trace machinery with one owning synchronous `Stream`. Kept `u32` little-endian length + binary plist framing, the 16 MiB bound, Ping/Pong handling and discard-on-error. |
+| `crates/music-protocol/src/protocol/signing.rs` | `src/atc/signing.rs` | Near-verbatim fixed-host Grappa signer. Kept the exact request bytes, envelope checks, key derivation and 21-byte sidecar. `Debug` is intentionally absent. |
+| `crates/music-protocol/tests/fixtures/grappa-fixed-vectors.plist` | `tests/fixtures/grappa-fixed-vectors.plist` | Byte-identical copy (SHA-256 `737a226e…6e4e`). Tests retained. |
+| `crates/music-protocol/src/protocol/templates.rs` | `src/atc/templates.rs` | Rebuilt `RequestingSync` and `FinishedSyncingMetadata` from the same identities, anchors and qualified advertisements. |
+| `crates/music-protocol/src/protocol/{alac,mpeg,batch,operations}.rs`, `catalogue/mutation.rs` | `src/atc/metadata.rs` | Kept the operation envelope (`revision`, `timestamp`, `operations`), `update_db_info`, `insert_track`, `delete_track`, `update_track`, first-session playlist and 500-operation limit. Dropped batch machinery in favour of one session envelope. |
+| `crates/music-protocol/src/protocol/session.rs` | `src/atc/mod.rs` (`Session`) | Kept the handshake order, `SyncAllowed` checks, anchor check, metadata staging, asset manifest, `FileComplete`/`FileError` and `SyncFinished` flow. Dropped Tokio timeouts, evidence retention, 45-table verification and ancillary policy. |
+| `crates/music-protocol/src/protocol/transfer.rs`, `protocol/afc.rs` | `src/device/afc.rs` | Kept AFC 40-byte framing, sequence checks, bounded chunked writes and the permanent-path shape. Dropped `GetFileHash*` and the async file-handle abstraction; hashing is host-side. |
+| `crates/music-protocol/src/catalogue/{sqlite,identity,prefs}.rs` | `src/catalogue.rs` | Kept readings of `MediaLibrary.sqlitedb` + WAL, the `frpd` identity and the local read-only copy discipline. Dropped the 45-table verifier and journal bindings. |
+| `crates/music-protocol/src/media/{metadata,artwork,png,jpeg,format}.rs` | `src/source.rs` | Kept lofty tag reading, focused artwork extraction, JPEG pass-through, narrow PNG→JPEG conversion, cover checksum rule and format→wire mapping. Dropped Symphonia MP3 decoding, the image crate and fingerprint machinery. |
+| `docs/02-atc-sync-protocol.md`, `docs/03-transport-usb-and-wifi.md`, `docs/04-media-library-database.md`, `docs/10-library-ownership-and-first-sync.md` | design throughout | Used as the protocol reference for message order, anchors, asset paths, cloud-item boundary and first-session behavior. No document text was copied into code. |
+
+Adaptations remove: Tokio, Symphonia, the `image` crate, mDNS/Wi-Fi, syslog,
+backup/restore, journals, saved plans and broad verification. No Apple code,
+key, table or disassembly is redistributed; the signer is an interoperability
+reimplementation of one observed profile built from standard crypto crates.
+
+## jkcoxson/idevice
+
+- Revision: `d32c8189c51c2789496b0768039419c3705498c3` (released `v0.1.68`)
+- License: MIT, Copyright 2026 Jackson Coxson.
+- Source paths and what was adapted:
+
+| Upstream path | Local path | Substantive adaptation |
+| --- | --- | --- |
+| `idevice/src/usbmuxd/{mod,raw_packet}.rs` | `src/device/usbmuxd.rs` | Synchronous `UnixStream`; kept the 16-byte little-endian header, XML plist version 1, message type 8, `ListDevices`, `ReadPairRecord`, `Connect` and the byte-swapped port. Dropped listener, server, save/delete pair record and network transports. |
+| `idevice/src/pairing_file.rs` | `src/device/pairing.rs` | Kept pair-record field parsing and PEM normalization. |
+| `idevice/src/sni.rs` | `src/device/pairing.rs` | The upstream verifier accepts every server certificate. Here the server certificate is pinned to the `DeviceCertificate` from the pair record and real handshake-signature checks are delegated to `WebPkiServerVerifier`. There is no accept-any-certificate helper. |
+| `idevice/src/services/lockdown.rs`, `idevice/src/lib.rs` | `src/device/lockdown.rs`, `src/device/stream.rs` | Kept `GetValue`, `StartSession`, `StopSession`, `StartService`, 4-byte big-endian XML plist framing and TLS with client authentication. SNI remains `Device`. |
+| `idevice/src/services/afc/{packet,opcode,mod}.rs` | `src/device/afc.rs` | Kept magic `CFA6LPAA`, five `u64` little-endian header fields, sequence numbers, status decoding and the narrow opcode set. |
+
+`com.apple.itunes.lock_sync` and `com.apple.atc` are not present in idevice;
+the narrow sync lock and the ATC service were added from rustunes' transport
+documentation, not copied from idevice.
+
+## Third-party audio fixtures
+
+`tests/fixtures/tone-*.{mp3,m4a,wav,flac,aif}` were generated with FFmpeg as
+synthetic 440 Hz tones by the rustunes project and are used only as parser
+inputs. See `tests/fixtures/AUDIO_FIXTURES.md` for exact provenance and hashes.
