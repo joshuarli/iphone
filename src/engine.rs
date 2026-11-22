@@ -5,7 +5,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use clap::{Parser, Subcommand};
 
 use crate::{
@@ -195,7 +195,7 @@ fn sync(source: &Path, device_udid: Option<&str>, dry_run: bool, verify: bool, a
         id: format!("{:016x}", timestamp.duration_since(UNIX_EPOCH).context("clock before epoch")?.as_nanos() as u64),
         anchor: snapshot.media_anchor,
         operation_sha256: digest,
-        started: false,
+        started: true,
         targets: pending_targets(&plan),
     };
     device_state.pending = Some(pending);
@@ -215,7 +215,6 @@ fn sync(source: &Path, device_udid: Option<&str>, dry_run: bool, verify: bool, a
             println!("Sync complete. Next unchanged run should transfer zero bytes.");
         }
         Err(error) => {
-            device_state.pending.as_mut().expect("pending session").started = true;
             store.state.devices.insert(udid.clone(), device_state.clone());
             let _ = store.commit();
             return Err(AppError::new(5, error));
@@ -356,9 +355,19 @@ fn apply(
             let file = by_id.get(&sync_id).copied();
             if request.parts & atc::PART_AUDIO != 0 {
                 if let Some(file) = file {
+                    let before = std::fs::symlink_metadata(&file.absolute_path)?;
                     let bytes = std::fs::read(&file.absolute_path)?;
+                    let after = std::fs::symlink_metadata(&file.absolute_path)?;
+                    ensure!(
+                        crate::source::StatKey::of(&before) == file.stat
+                            && crate::source::StatKey::of(&after) == file.stat,
+                        "source file {} changed while it was being read; retry the sync",
+                        file.relative_path
+                    );
                     let staged = format!("Airlock/Media/{}.{}", request.asset_id, file.format.extension);
                     afc.write_new(&staged, &bytes, MAX_AUDIO)?;
+                    let written = afc.hash_file(&staged, MAX_AUDIO)?;
+                    ensure!(written == file.digest, "staged audio for {} failed host-side verification", file.relative_path);
                     let permanent = plan.actions.iter().find_map(|action| match action {
                         Action::Insert { sync_id: id, path, .. } | Action::Replace { sync_id: id, path, .. }
                             if *id == sync_id => Some(path.clone()),
