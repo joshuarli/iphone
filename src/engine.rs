@@ -170,8 +170,7 @@ fn sync(source: &Path, device_udid: Option<&str>, dry_run: bool, verify: bool, a
         return Ok(());
     }
     if !plan.has_mutations() {
-        if device_state.pending.is_some() {
-            device_state.pending = None;
+        if crate::state::settle_noop(&mut device_state, false) {
             store.state.devices.insert(udid.clone(), device_state.clone());
             store.commit().map_err(|e| AppError::new(5, e))?;
             println!("Recovered the pending session: the phone already matches the source.");
@@ -202,8 +201,19 @@ fn sync(source: &Path, device_udid: Option<&str>, dry_run: bool, verify: bool, a
     store.state.devices.insert(udid.clone(), device_state.clone());
     store.commit().map_err(|e| AppError::new(5, e))?;
 
-    cleanup_own_staging(&mut afc, &device_state)?;
-    let result = apply(&mut device, &mut afc, &operation, identity, &snapshot.identity.library_id, &plan, &scan, &mut device_state);
+    let result = crate::device::sync_lock::with_sync_lock(&mut afc, |afc| {
+        cleanup_own_staging(afc, &device_state)?;
+        apply(
+            &mut device,
+            afc,
+            &operation,
+            identity,
+            &snapshot.identity.library_id,
+            &plan,
+            &scan,
+            &mut device_state,
+        )
+    });
     match result {
         Ok(()) => {
             update_bindings(&mut device_state, &scan, &plan);
@@ -334,8 +344,26 @@ fn apply(
     scan: &SourceSnapshot,
     device_state: &mut DeviceState,
 ) -> Result<()> {
-    let atc_client = atc::Client::new(device.atc(ATC_TIMEOUT)?);
-    let mut session = atc_client.connect(library_id, &device.device_info().name, identity.media_anchor)?;
+    let stream = device.atc(ATC_TIMEOUT)?;
+    let host_name = device.device_info().name.clone();
+    apply_with_stream(stream, &host_name, afc, operation, identity, library_id, plan, scan, device_state)
+}
+
+/// The transport seam used by offline fault-injection tests: an ATC session
+/// opened on a socket pair instead of a real service connection.
+fn apply_with_stream(
+    stream: crate::device::stream::Stream,
+    host_name: &str,
+    afc: &mut crate::device::afc::Afc,
+    operation: &[u8],
+    identity: CatalogIdentity,
+    library_id: &str,
+    plan: &Plan,
+    scan: &SourceSnapshot,
+    device_state: &mut DeviceState,
+) -> Result<()> {
+    let atc_client = atc::Client::new(stream);
+    let mut session = atc_client.connect(library_id, host_name, identity.media_anchor)?;
     session.stage_metadata(afc, operation)?;
     session.finish_metadata()?;
 
@@ -515,4 +543,363 @@ fn hex(bytes: [u8; 32]) -> String {
         out.push(HEX[(byte & 15) as usize] as char);
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{device::{afc::{self, Afc}, stream::Stream}, plan::Counts};
+    use std::{
+        collections::HashMap,
+        io::{Read, Write},
+        os::unix::net::UnixStream,
+    };
+
+    struct TempDir(std::path::PathBuf);
+    impl TempDir {
+        fn new(tag: &str) -> Self {
+            static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            let nonce = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let path = std::env::temp_dir().join(format!("imusic-sync-fault-{tag}-{}-{nonce}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&path);
+            std::fs::create_dir_all(&path).unwrap();
+            Self(path)
+        }
+    }
+    impl Drop for TempDir {
+        fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); }
+    }
+
+    fn words(header: &[u8]) -> [u64; 5] {
+        std::array::from_fn(|i| u64::from_le_bytes(header[i * 8..(i + 1) * 8].try_into().unwrap()))
+    }
+
+    fn afc_frame(sequence: u64, opcode: u64, header_payload: &[u8], payload: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        for word in [
+            afc::MAGIC,
+            (40 + header_payload.len() + payload.len()) as u64,
+            (40 + header_payload.len()) as u64,
+            sequence,
+            opcode,
+        ] {
+            out.extend_from_slice(&word.to_le_bytes());
+        }
+        out.extend_from_slice(header_payload);
+        out.extend_from_slice(payload);
+        out
+    }
+
+    fn status(sequence: u64, code: u64) -> Vec<u8> {
+        afc_frame(sequence, 1, &code.to_le_bytes(), &[])
+    }
+
+    /// In-memory AFC peer. `fail_open` makes FileOpen on a matching path
+    /// return an error, which injects a fault at a precise protocol step.
+    fn serve_afc(mut phone: UnixStream, fail_open: Option<String>) {
+        let mut files: HashMap<String, Vec<u8>> = HashMap::new();
+        let mut descriptors: HashMap<u64, String> = HashMap::new();
+        let mut next_fd = 9u64;
+        loop {
+            let mut header = [0u8; 40];
+            if phone.read_exact(&mut header).is_err() { break; }
+            let [magic, entire, header_len, sequence, opcode] = words(&header);
+            assert_eq!(magic, afc::MAGIC);
+            let mut hp = vec![0u8; (header_len - 40) as usize];
+            if phone.read_exact(&mut hp).is_err() { break; }
+            let mut payload = vec![0u8; (entire - header_len) as usize];
+            if phone.read_exact(&mut payload).is_err() { break; }
+            let path = String::from_utf8_lossy(if opcode == 0x0d { &hp[8..] } else { &hp[..] })
+                .trim_end_matches('\0').to_owned();
+            let response = match opcode {
+                0x0b => afc_frame(sequence, 0x0b, &[], b"Model\0Test\0"),
+                0x0a => match files.get(&path) {
+                    Some(bytes) => {
+                        let mut info = b"st_size\0".to_vec();
+                        info.extend_from_slice(bytes.len().to_string().as_bytes());
+                        info.push(0);
+                        afc_frame(sequence, 0x0a, &info, &[])
+                    }
+                    None => status(sequence, 8),
+                },
+                3 => {
+                    let mut names = Vec::new();
+                    for name in files.keys().filter(|name| name.starts_with(&path) && **name != path) {
+                        names.extend_from_slice(name.as_bytes());
+                        names.push(0);
+                    }
+                    afc_frame(sequence, 3, &[], &names)
+                }
+                9 => status(sequence, 0),
+                0x0d => {
+                    if fail_open.as_deref().is_some_and(|fault| path.contains(fault)) {
+                        status(sequence, 10)
+                    } else {
+                        let fd = next_fd;
+                        next_fd += 1;
+                        descriptors.insert(fd, path.clone());
+                        files.entry(path).or_default();
+                        afc_frame(sequence, 0x0d, &fd.to_le_bytes(), &[])
+                    }
+                }
+                0x10 => {
+                    if let Some(fd) = hp.get(..8).and_then(|s| s.try_into().ok()).map(u64::from_le_bytes) {
+                        if let Some(path) = descriptors.get(&fd).cloned() {
+                            files.entry(path).or_default().extend_from_slice(&payload);
+                        }
+                    }
+                    status(sequence, 0)
+                }
+                0x15 => status(sequence, 0),
+                0x14 => {
+                    if let Some(fd) = hp.get(..8).and_then(|s| s.try_into().ok()).map(u64::from_le_bytes) {
+                        descriptors.remove(&fd);
+                    }
+                    status(sequence, 0)
+                }
+                0x0f => {
+                    let fd = hp.get(..8).and_then(|s| s.try_into().ok()).map(u64::from_le_bytes).unwrap_or(0);
+                    let length = hp.get(8..16).and_then(|s| s.try_into().ok()).map(u64::from_le_bytes).unwrap_or(0) as usize;
+                    let bytes = descriptors.get(&fd).and_then(|path| files.get(path)).cloned().unwrap_or_default();
+                    afc_frame(sequence, 0x0f, &[], &bytes[..bytes.len().min(length)])
+                }
+                0x18 => {
+                    let parts: Vec<&[u8]> = hp.split(|b| *b == 0).filter(|p| !p.is_empty()).collect();
+                    if parts.len() == 2 {
+                        let from = String::from_utf8_lossy(parts[0]).into_owned();
+                        let to = String::from_utf8_lossy(parts[1]).into_owned();
+                        if let Some(bytes) = files.remove(&from) { files.insert(to, bytes); }
+                    }
+                    status(sequence, 0)
+                }
+                8 => { files.remove(&path); status(sequence, 0) }
+                0x1b => status(sequence, 0),
+                other => panic!("unexpected AFC opcode {other}"),
+            };
+            if phone.write_all(&response).is_err() { break; }
+        }
+    }
+
+    fn atc_frame(value: &plist::Value) -> Vec<u8> {
+        let mut payload = Vec::new();
+        value.to_writer_binary(&mut payload).unwrap();
+        let mut out = (payload.len() as u32).to_le_bytes().to_vec();
+        out.extend_from_slice(&payload);
+        out
+    }
+
+    fn atc_read(stream: &mut UnixStream) -> Result<plist::Value> {
+        let mut header = [0u8; 4];
+        stream.read_exact(&mut header)?;
+        let mut body = vec![0u8; u32::from_le_bytes(header) as usize];
+        stream.read_exact(&mut body)?;
+        Ok(plist::from_bytes(&body)?)
+    }
+
+    fn message(name: &str, session: u64, params: Option<plist::Value>) -> plist::Value {
+        let mut root: plist::Dictionary = [
+            ("Command", plist::Value::String(name.into())),
+            ("Session", session.into()),
+            ("Type", 0u64.into()),
+            ("Id", 1u64.into()),
+        ].into_iter().map(|(k, v)| (k.to_owned(), v)).collect();
+        if let Some(params) = params { root.insert("Params".into(), params); }
+        plist::Value::Dictionary(root)
+    }
+
+    fn dict<const N: usize>(entries: [(&str, plist::Value); N]) -> plist::Value {
+        plist::Value::Dictionary(entries.into_iter().map(|(k, v)| (k.to_owned(), v)).collect())
+    }
+
+    #[derive(Clone, Copy)]
+    enum AfterMetadata {
+        SyncFinished,
+        ManifestThenFinished,
+        Disconnect,
+    }
+
+    /// Fake ATC peer: completes the handshake, then reacts to metadata as
+    /// configured. `Disconnect` injects a drop after the phone committed.
+    fn serve_atc(phone: UnixStream, after: AfterMetadata, asset_id: &str) {
+        let vectors: Vec<plist::Value> = plist::Value::from_reader(std::io::Cursor::new(include_bytes!(
+            "../tests/fixtures/grappa-fixed-vectors.plist"
+        ))).unwrap().into_array().unwrap();
+        let reply = vectors[0].as_dictionary().unwrap()["reply"].as_data().unwrap().to_vec();
+        let asset_id = asset_id.to_owned();
+        let _ = std::thread::spawn(move || {
+            let mut phone = phone;
+            let _ = atc_read(&mut phone); // Ping
+            let _ = phone.write_all(&atc_frame(&message("Pong", 1, None)));
+            let caps = dict([("GrappaSupportInfo", dict([
+                ("version", 1u64.into()), ("deviceType", 0u64.into()), ("protocolVersion", 1u64.into()),
+            ]))]);
+            let _ = phone.write_all(&atc_frame(&message("Capabilities", 2, Some(caps))));
+            let mut allowed = plist::Dictionary::new();
+            for key in ["ManualSync", "EducationModeEnabled", "AppRemovalAllowed", "AutoSync",
+                "PurgeAllowed", "DataProtected", "AppInstallationAllowed", "SupportsFavorites"] {
+                allowed.insert(key.into(), matches!(key, "ManualSync").into());
+            }
+            allowed.insert("DisabledAssetTypes".into(), plist::Value::Array(vec![]));
+            let _ = phone.write_all(&atc_frame(&message("SyncAllowed", 2, Some(plist::Value::Dictionary(allowed)))));
+            let _ = atc_read(&mut phone); // RequestingSync
+            let anchors = dict([("Media", plist::Value::String("5".into())), ("Book", plist::Value::String("0".into()))]);
+            let info = dict([("Grappa", plist::Value::Data(reply))]);
+            let ready = dict([("DataclassAnchors", anchors), ("DeviceInfo", info)]);
+            let _ = phone.write_all(&atc_frame(&message("ReadyForSync", 2, Some(ready))));
+            let _ = atc_read(&mut phone); // FinishedSyncingMetadata
+            match after {
+                AfterMetadata::SyncFinished => {
+                    let _ = phone.write_all(&atc_frame(&message("SyncFinished", 2, None)));
+                }
+                AfterMetadata::Disconnect => { let _ = phone.shutdown(std::net::Shutdown::Both); }
+                AfterMetadata::ManifestThenFinished => {
+                    let asset = dict([
+                        ("AssetType", plist::Value::String("Music".into())),
+                        ("IsDownload", true.into()),
+                        ("AssetID", plist::Value::String(asset_id.clone())),
+                        ("Variant", dict([("AssetParts", 1u64.into())])),
+                    ]);
+                    let manifest = dict([("Media", plist::Value::Array(vec![asset]))]);
+                    let _ = phone.write_all(&atc_frame(&message("AssetManifest", 2, Some(manifest))));
+                    loop {
+                        let incoming = match atc_read(&mut phone) {
+                            Ok(value) => value,
+                            Err(_) => break,
+                        };
+                        if incoming.as_dictionary().and_then(|d| d.get("Command")).and_then(plist::Value::as_string) == Some("FileComplete") {
+                            let _ = phone.write_all(&atc_frame(&message("SyncFinished", 2, None)));
+                            break;
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    fn scenario() -> (TempDir, SourceSnapshot, Plan, DeviceState) {
+        let root = TempDir::new("source");
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tone-mp3-vbr.mp3");
+        let copied = root.0.join("track.mp3");
+        std::fs::copy(source, &copied).unwrap();
+        let scan = source::scan(&root.0, &BTreeMap::new(), false).unwrap();
+        let file = &scan.files[0];
+        let plan = Plan {
+            actions: vec![Action::Insert {
+                relative: file.relative_path.clone(),
+                sync_id: 65540,
+                album_pid: 65541,
+                artist_pid: 65542,
+                path: "iTunes_Control/Music/F40/AAAA.mp3".into(),
+            }],
+            counts: Counts { added: 1, added_bytes: file.file_size, ..Counts::default() },
+        };
+        let mut state = DeviceState::default();
+        state.pending = Some(PendingSession {
+            id: "test".into(), anchor: 5, operation_sha256: "digest".into(), started: true,
+            targets: vec![crate::state::PendingTarget {
+                relative_path: file.relative_path.clone(), digest: String::new(), sync_id: 65540,
+                permanent_path: "iTunes_Control/Music/F40/AAAA.mp3".into(),
+                asset_id: String::new(), parts: 0, settled: false,
+            }],
+        });
+        (root, scan, plan, state)
+    }
+
+    fn run_attempt(
+        after: AfterMetadata,
+        fail_open: Option<&str>,
+    ) -> (std::result::Result<(), anyhow::Error>, DeviceState, String) {
+        let (_root, scan, plan, mut state) = scenario();
+        let (local_afc, phone_afc) = UnixStream::pair().unwrap();
+        let (local_atc, phone_atc) = UnixStream::pair().unwrap();
+        let fail_open: Option<String> = fail_open.map(str::to_owned);
+        let afc_thread = std::thread::spawn(move || serve_afc(phone_afc, fail_open));
+        serve_atc(phone_atc, after, "65540");
+        let mut afc = Afc::new(Stream::plain(local_afc));
+        let operation = metadata::session(
+            CatalogIdentity { database_pid: 10, primary_container_pid: 11, media_anchor: 5 },
+            SystemTime::now(), &[], &[], &[],
+        ).unwrap();
+        let result = apply_with_stream(
+            Stream::plain(local_atc), "test-host", &mut afc, &operation,
+            CatalogIdentity { database_pid: 10, primary_container_pid: 11, media_anchor: 5 },
+            "0123456789ABCDEF", &plan, &scan, &mut state,
+        );
+        drop(afc);
+        afc_thread.join().unwrap();
+        let event_summary = format!("pending={:?} settled={:?}",
+            state.pending.is_some(),
+            state.pending.as_ref().and_then(|p| p.targets.first()).map(|t| t.settled));
+        (result, state, event_summary)
+    }
+
+    #[test]
+    fn interruption_before_metadata_commit_keeps_pending_session() {
+        let (result, state, summary) = run_attempt(AfterMetadata::SyncFinished, Some(atc::METADATA_PATH));
+        assert!(result.is_err(), "staging a metadata file under fault must fail: {summary}");
+        assert!(state.pending.is_some(), "the pending reservation must survive: {summary}");
+        assert!(state.pending.as_ref().unwrap().started);
+        assert!(!state.pending.as_ref().unwrap().targets[0].settled);
+    }
+
+    #[test]
+    fn interruption_during_upload_keeps_target_unsettled() {
+        let (result, state, summary) = run_attempt(AfterMetadata::ManifestThenFinished, Some("Airlock/Media/65540"));
+        assert!(result.is_err(), "a failed staged write must abort: {summary}");
+        assert!(state.pending.is_some(), "the pending reservation must survive: {summary}");
+        assert!(!state.pending.as_ref().unwrap().targets[0].settled);
+    }
+
+    #[test]
+    fn interruption_after_phone_commit_before_host_state_is_recoverable() {
+        // The ATC session succeeded and the phone committed; simulate the host
+        // state write failing. A cold comparison over the phone's bytes makes
+        // the next plan a no-op, which settles the pending session without a
+        // second signed request.
+        let (_root, scan, plan, mut state) = scenario();
+        let file = &scan.files[0];
+        let mut phone_track = plan::tests::sample_track(65540);
+        phone_track.path = match &plan.actions[0] {
+            Action::Insert { path, .. } => path.clone(),
+            _ => unreachable!(),
+        };
+        phone_track.title = file.title.clone();
+        phone_track.artist = file.artist.clone();
+        phone_track.album = file.album.clone();
+        phone_track.album_artist = file.album_artist.clone();
+        phone_track.sort_title = file.sort_title.clone();
+        phone_track.sort_artist = file.sort_artist.clone();
+        phone_track.sort_album = file.sort_album.clone();
+        phone_track.genre = file.genre.clone();
+        phone_track.composer = file.composer.clone();
+        phone_track.year = file.year.unwrap_or(0);
+        phone_track.track_number = file.track.unwrap_or(0);
+        phone_track.track_count = file.track_total.unwrap_or(0);
+        phone_track.disc_number = file.disc.unwrap_or(0);
+        phone_track.disc_count = file.disc_total.unwrap_or(0);
+        phone_track.file_size = file.file_size;
+        let snapshot = plan::tests::sample_snapshot(vec![phone_track]);
+        let mut digests = BTreeMap::new();
+        digests.insert(65540u64, scan.files[0].digest.clone());
+        let reconciled = plan::build(&scan, &snapshot, &state, &digests, false).unwrap();
+        assert!(!reconciled.has_mutations(), "a committed phone must reconcile as a no-op");
+        assert!(state.pending.is_some());
+        assert!(crate::state::settle_noop(&mut state, reconciled.has_mutations()));
+        assert!(state.pending.is_none());
+        assert!(!crate::state::settle_noop(&mut state, false));
+    }
+
+    #[test]
+    fn interruption_during_deletion_leaves_fresh_state_to_replan() {
+        let (result, state, summary) = run_attempt(AfterMetadata::Disconnect, None);
+        assert!(result.is_err(), "a dropped connection after commit must surface: {summary}");
+        assert!(state.pending.is_some(), "the pending reservation must survive: {summary}");
+        // The next catalogue read still holds the rows the phone did not
+        // delete, so ordinary planning reissues only the needed deletions.
+        let (_root, scan, _plan, empty_state) = scenario();
+        let mut snapshot = plan::tests::sample_snapshot(vec![plan::tests::sample_track(65540)]);
+        snapshot.tracks[0].path.clear();
+        let next = plan::build(&scan, &snapshot, &empty_state, &BTreeMap::new(), false).unwrap();
+        assert!(next.actions.iter().any(|action| matches!(action, Action::Remove { sync_id: 65540, .. })));
+    }
 }

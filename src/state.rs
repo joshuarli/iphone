@@ -113,6 +113,15 @@ impl Store {
     }
 }
 
+/// Clear a pending session when a fresh plan proves the phone already
+/// matches the source. Never called when the plan still has mutations.
+pub fn settle_noop(state: &mut DeviceState, plan_has_mutations: bool) -> bool {
+    if plan_has_mutations {
+        return false;
+    }
+    state.pending.take().is_some()
+}
+
 pub fn application_support() -> Result<PathBuf> {
     let home = std::env::var("HOME").context("HOME is not set")?;
     Ok(Path::new(&home).join("Library/Application Support/imusic-sync"))
@@ -156,6 +165,20 @@ impl Drop for ProcessLock {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pending_only_settles_on_a_noop_plan() {
+        let mut state = DeviceState::default();
+        state.pending = Some(PendingSession {
+            id: "x".into(), anchor: 1, operation_sha256: "d".into(), started: true,
+            targets: Vec::new(),
+        });
+        assert!(!settle_noop(&mut state, true));
+        assert!(state.pending.is_some());
+        assert!(settle_noop(&mut state, false));
+        assert!(state.pending.is_none());
+        assert!(!settle_noop(&mut state, false));
+    }
 
     #[test]
     fn commit_is_atomic_and_private() {

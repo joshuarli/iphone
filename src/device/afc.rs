@@ -7,7 +7,7 @@ use anyhow::{Context, Result, bail, ensure};
 
 use super::stream::{Stream, read_exact_bounded, write_all};
 
-const MAGIC: u64 = 0x4141_504c_3641_4643; // "CFA6LPAA" little-endian
+pub const MAGIC: u64 = 0x4141_504c_3641_4643; // "CFA6LPAA" little-endian
 const HEADER_LEN: usize = 40;
 const MAX_PACKET: usize = 8 * 1024 * 1024;
 pub const CHUNK: usize = 1024 * 1024;
@@ -26,7 +26,7 @@ const FILE_LOCK: u64 = 0x1b;
 const REMOVE_ALL: u64 = 0x22;
 
 const RDONLY: u64 = 1;
-const RDWR: u64 = 2;
+pub const RDWR: u64 = 2;
 const WRONLY: u64 = 3;
 pub const LOCK_SH: u64 = 5;
 pub const LOCK_EX: u64 = 6;

@@ -2,6 +2,7 @@ pub mod afc;
 pub mod lockdown;
 pub mod pairing;
 pub mod stream;
+pub mod sync_lock;
 pub mod usbmuxd;
 
 use std::time::Duration;

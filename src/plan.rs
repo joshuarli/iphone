@@ -305,7 +305,7 @@ pub fn wire_for<'a>(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -342,6 +342,14 @@ mod tests {
             disc_count: 0, duration_ms: 1000, file_size: 100, is_placeholder: false,
             has_non_purgeable_asset: false,
         }
+    }
+
+    pub(crate) fn sample_track(sync_id: u64) -> Track {
+        track(sync_id, sync_id + 1, sync_id + 2)
+    }
+
+    pub(crate) fn sample_snapshot(tracks: Vec<Track>) -> crate::catalogue::Snapshot {
+        snapshot(tracks)
     }
 
     fn snapshot(tracks: Vec<Track>) -> crate::catalogue::Snapshot {
