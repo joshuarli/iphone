@@ -51,9 +51,14 @@ error, `4` source/preflight/catalogue error, `5` mutation error.
 State lives in `~/Library/Application Support/imusic-sync` with mode `0700` for
 the directory and `0600` for files. It is scoped to the stable UDID, the
 library identity and the source root. A per-UDID `flock` stops two copies of
-*this tool* racing; it does **not** prove Finder is excluded. The narrow
-AFC `com.apple.itunes.lock_sync` sequence used by Apple's host is documented
-upstream but is deliberately not claimed as tested host exclusion here.
+*this tool* racing. The narrow AFC sync-lock sequence from Apple's host is
+also used: the root file `com.apple.itunes.lock_sync` is created if needed,
+locked with a bounded number of nonblocking exclusive attempts, and the
+`com.apple.itunes.syncing` flag is created only on success and removed on
+release (including the failure path). No notification service is opened, the
+acquisition is bounded, and **host exclusion is not claimed**: this is not
+proof that Finder or another host is absent. Contention fails with an
+actionable error rather than waiting indefinitely.
 
 ## Supported content
 
@@ -126,8 +131,11 @@ below that need a device are **UNVERIFIED**. To qualify on hardware:
 ATC (little-endian) and lockdown (big-endian) framing, Ping/Pong handling,
 bounded/malformed frames, AFC framing and sequence/magic rejection, partial
 stream writes, catalog identity parsing, symlink escape, source format/tag
-reading against licensed fixtures, cache fast path and forced rehash, and the
-warm no-op / add / remove / replace planner cases.
+reading against licensed fixtures, cache fast path and forced rehash, the
+warm no-op / add / remove / replace planner cases, bounded AFC sync-lock
+acquisition and its flag cleanup, and socket-pair fault injection for
+interruption before metadata commit, during an upload, after phone commit but
+before host-state commit, and during deletion.
 
 Measured on this Mac (Apple Silicon, 6 licensed fixture files): cold source
 scan 16.9 ms with 6 hashes; warm scan 0.32 ms with 6 cache hits and zero
@@ -147,4 +155,5 @@ require a phone and are not measured.
   streams and hashes host-side.
 - One AFC connection has one owner. A blocking design is used with bounded
   socket deadlines; the phone's Pings are answered while files are staged, but
-  concurrent Finder exclusion is not asserted.
+  concurrent Finder exclusion is not asserted. The AFC sync lock and its
+  notifications are unqualified on real hardware.
