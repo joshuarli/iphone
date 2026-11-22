@@ -260,7 +260,7 @@ fn build_operation(identity: CatalogIdentity, timestamp: SystemTime, plan: &Plan
                 deletes.push(*old_sync_id);
                 let file = files[relative.as_str()];
                 inserts.push(plan::wire_for(file, *sync_id, *album_pid, *artist_pid,
-                    file.cover.as_ref().map(|c| c.checksum), file.cover.as_ref().map(|_| artwork_cache_id(file))));
+                    Some(file.artwork_checksum), Some(artwork_cache_id(file))));
             }
             Action::MetadataRepair { relative, sync_id } => {
                 let file = files[relative.as_str()];
@@ -269,7 +269,7 @@ fn build_operation(identity: CatalogIdentity, timestamp: SystemTime, plan: &Plan
             Action::Insert { relative, sync_id, album_pid, artist_pid, .. } => {
                 let file = files[relative.as_str()];
                 inserts.push(plan::wire_for(file, *sync_id, *album_pid, *artist_pid,
-                    file.cover.as_ref().map(|c| c.checksum), file.cover.as_ref().map(|_| artwork_cache_id(file))));
+                    Some(file.artwork_checksum), Some(artwork_cache_id(file))));
             }
             Action::Keep { .. } => {}
         }

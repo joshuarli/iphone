@@ -130,7 +130,6 @@ fn metadata_matches(source: &SourceFile, track: &Track) -> bool {
         && source.track_total.unwrap_or(0) == track.track_count
         && source.disc.unwrap_or(0) == track.disc_number
         && source.disc_total.unwrap_or(0) == track.disc_count
-        && source.duration_ms == track.duration_ms
         && source.file_size == track.file_size
 }
 
@@ -328,7 +327,7 @@ mod tests {
             year: None, track: None, track_total: None, disc: None, disc_total: None,
             duration_ms: 1000, samples: 44100, sample_rate: 44100, channels: 2, bit_depth: 16,
             bit_rate_kbps: 128, format: crate::atc::metadata::WireFormat::MP3,
-            file_size: 100, cover: None,
+            file_size: 100, artwork_checksum: 0, cover: None,
         }
     }
 

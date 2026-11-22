@@ -115,6 +115,7 @@ pub struct SourceFile {
     pub bit_rate_kbps: u32,
     pub format: WireFormat,
     pub file_size: u64,
+    pub artwork_checksum: u32,
     pub cover: Option<Cover>,
 }
 
@@ -276,6 +277,7 @@ fn walk(
             bit_rate_kbps: metadata_view.bit_rate_kbps,
             format,
             file_size: metadata.len(),
+            artwork_checksum: metadata_view.artwork_checksum,
             cover,
         };
         files.push(source);
