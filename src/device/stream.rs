@@ -1,0 +1,95 @@
+// Adapted from jkcoxson/idevice (MIT): the single-owner stream wrapper that
+// carries either a raw usbmuxd socket or an authenticated TLS session.
+use std::{
+    io::{self, Read, Write},
+    os::unix::net::UnixStream,
+    time::Duration,
+};
+
+use anyhow::{Context, Result, bail, ensure};
+use rustls::pki_types::ServerName;
+
+pub enum Stream {
+    Plain(UnixStream),
+    Tls(rustls::StreamOwned<rustls::ClientConnection, UnixStream>),
+}
+
+impl Stream {
+    pub fn plain(socket: UnixStream) -> Self {
+        Self::Plain(socket)
+    }
+
+    pub fn is_tls(&self) -> bool {
+        matches!(self, Self::Tls(_))
+    }
+
+    pub fn set_timeout(&mut self, timeout: Option<Duration>) -> io::Result<()> {
+        let socket = match self {
+            Self::Plain(s) => s,
+            Self::Tls(s) => &mut s.sock,
+        };
+        socket.set_read_timeout(timeout)?;
+        socket.set_write_timeout(timeout)
+    }
+
+    pub fn upgrade_to_tls(
+        self,
+        config: std::sync::Arc<rustls::ClientConfig>,
+    ) -> Result<Self> {
+        let Self::Plain(socket) = self else {
+            bail!("TLS upgrade requires a plain stream");
+        };
+        socket.set_read_timeout(Some(Duration::from_secs(30)))?;
+        socket.set_write_timeout(Some(Duration::from_secs(30)))?;
+        let name = ServerName::try_from("Device").context("invalid TLS server name")?;
+        let connection = rustls::ClientConnection::new(config, name.to_owned())
+            .context("creating TLS client connection")?;
+        Ok(Self::Tls(rustls::StreamOwned::new(connection, socket)))
+    }
+}
+
+impl Read for Stream {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        match self {
+            Self::Plain(s) => s.read(buffer),
+            Self::Tls(s) => s.read(buffer),
+        }
+    }
+}
+
+impl Write for Stream {
+    fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
+        match self {
+            Self::Plain(s) => s.write(buffer),
+            Self::Tls(s) => s.write(buffer),
+        }
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        match self {
+            Self::Plain(s) => s.flush(),
+            Self::Tls(s) => s.flush(),
+        }
+    }
+}
+
+/// A bounded, exact read. A short read is a framing error, never a partial
+/// success, so a connection whose framing became uncertain is discarded.
+pub fn read_exact_bounded(stream: &mut Stream, length: usize, limit: usize) -> Result<Vec<u8>> {
+    ensure!(length <= limit, "declared length {length} exceeds bound {limit}");
+    let mut bytes = Vec::with_capacity(length);
+    let mut chunk = [0u8; 8192];
+    while bytes.len() < length {
+        let want = (length - bytes.len()).min(chunk.len());
+        let count = stream.read(&mut chunk[..want]).context("reading framed data")?;
+        ensure!(count != 0, "stream closed after {} of {length} bytes", bytes.len());
+        bytes.extend_from_slice(&chunk[..count]);
+    }
+    Ok(bytes)
+}
+
+/// Write all bytes, failing loudly if the peer closes mid-frame.
+pub fn write_all(stream: &mut Stream, bytes: &[u8]) -> Result<()> {
+    stream.write_all(bytes).context("writing framed data")?;
+    stream.flush().context("flushing stream")?;
+    Ok(())
+}

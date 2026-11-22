@@ -1,0 +1,32 @@
+[package]
+name = "imusic-sync"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+license = "MIT"
+description = "One-way mirroring of a local music folder into the iPhone Music app"
+
+[dependencies]
+aes = "=0.8.4"
+anyhow = "1"
+cbc = { version = "=0.1.2", features = ["alloc"] }
+clap = { version = "4", features = ["derive"] }
+hmac = "=0.12.1"
+jpeg-encoder = { version = "=0.7.1", default-features = false, features = ["std"] }
+libc = "=0.2.190"
+lofty = { version = "=0.22.4", default-features = false }
+plist = "1.8"
+png = { version = "=0.18.1", default-features = false }
+ring = "0.17"
+rusqlite = { version = "=0.40.2", default-features = false, features = ["hooks", "limits", "modern_sqlite"] }
+rustls = { version = "0.23", default-features = false, features = ["std", "tls12", "ring"] }
+rustls-pki-types = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha1 = "=0.10.6"
+sha2 = "=0.10.9"
+
+[profile.release]
+strip = true
+lto = "thin"
+codegen-units = 1
