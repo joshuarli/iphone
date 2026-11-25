@@ -19,15 +19,6 @@ Next: 7
 - **Fix with:** reference-parity
 - **Effort:** M
 
-### IMS-5 · P3 · Embedded PNG dimensions can force an unbounded output allocation
-
-- **Area:** untrusted input
-- **Where:** src/source.rs:473-491
-- **Problem:** png_to_jpeg allocates reader.output_buffer_size() before checking width and height. The png crate's internal 64 MiB limit does not include this caller allocation; a 334-byte probe PNG with 65535x65535 RGBA dimensions reported a 17,179,344,900-byte output buffer. A malicious or corrupted audio file can therefore exhaust memory during scanning.
-- **Recommendation:** Bound dimensions and output_buffer_size before allocation using the same artwork budget as the upload path, then decode incrementally or reject inputs whose RGB output exceeds that budget.
-- **Fix with:** os-boundaries
-- **Effort:** S
-
 ### IMS-6 · P3 · A torn source-cache write becomes a fatal sync error
 
 - **Area:** durable state

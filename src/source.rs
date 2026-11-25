@@ -475,10 +475,20 @@ fn extract_cover(tag: Option<&lofty::tag::Tag>, file_type: FileType) -> Result<O
 fn png_to_jpeg(png: &[u8]) -> Result<Vec<u8>> {
     let decoder = png::Decoder::new(Cursor::new(png));
     let mut reader = decoder.read_info().context("decoding embedded PNG artwork")?;
+    let (width, height, color_type, bit_depth) = {
+        let info = reader.info();
+        (info.width, info.height, info.color_type, info.bit_depth)
+    };
+    ensure!(width <= u16::MAX as u32 && height <= u16::MAX as u32, "artwork is too large");
+    ensure!(bit_depth == png::BitDepth::Eight, "unsupported PNG artwork bit depth");
+    ensure!(
+        matches!(color_type, png::ColorType::Rgb | png::ColorType::Rgba),
+        "unsupported PNG artwork color type {color_type:?}"
+    );
     let output_size = reader.output_buffer_size().context("PNG artwork has no output size")?;
+    ensure!(output_size <= MAX_ARTWORK_BYTES, "embedded PNG artwork is too large");
     let mut buffer = vec![0u8; output_size];
     let info = reader.next_frame(&mut buffer).context("decoding embedded PNG artwork frame")?;
-    ensure!(info.bit_depth == png::BitDepth::Eight, "unsupported PNG artwork bit depth");
     let rgb = match info.color_type {
         png::ColorType::Rgb => buffer[..info.buffer_size()].to_vec(),
         png::ColorType::Rgba => {
@@ -490,7 +500,6 @@ fn png_to_jpeg(png: &[u8]) -> Result<Vec<u8>> {
         }
         other => bail!("unsupported PNG artwork color type {other:?}"),
     };
-    ensure!(info.width <= u16::MAX as u32 && info.height <= u16::MAX as u32, "artwork is too large");
     let mut encoded = Vec::new();
     {
         let mut encoder = jpeg_encoder::Encoder::new(&mut encoded, 95);
@@ -579,6 +588,20 @@ mod tests {
             cold.files.len(), cold.files_hashed, warm.cache_hits);
         assert_eq!(warm.files_hashed, 0);
         assert_eq!(warm.cache_hits, cold.files.len());
+    }
+
+    #[test]
+    fn refuses_embedded_png_artwork_past_the_upload_budget() {
+        let mut png = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut png, 2000, 2000);
+            encoder.set_color(png::ColorType::Rgba);
+            encoder.set_depth(png::BitDepth::Eight);
+            let mut writer = encoder.write_header().unwrap();
+            writer.write_image_data(&vec![0u8; 2000 * 2000 * 4]).unwrap();
+        }
+        let error = png_to_jpeg(&png).unwrap_err();
+        assert!(error.to_string().contains("artwork"), "{error:#}");
     }
 
     #[test]
