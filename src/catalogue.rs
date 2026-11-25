@@ -98,8 +98,12 @@ pub struct Track {
     pub disc_count: u32,
     pub duration_ms: u64,
     pub file_size: u64,
-    pub is_placeholder: bool,
-    pub has_non_purgeable_asset: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct OutOfScope {
+    pub sync_id: u64,
+    pub reason: &'static str,
 }
 
 #[derive(Clone, Debug)]
@@ -122,6 +126,7 @@ pub struct Snapshot {
     pub primary_container_pid: u64,
     pub media_anchor: u32,
     pub tracks: Vec<Track>,
+    pub out_of_scope: Vec<OutOfScope>,
     pub state: LibraryState,
 }
 
@@ -205,6 +210,7 @@ impl Catalogue {
         let media_anchor: u32 = media_anchor.parse().context("invalid persisted Media anchor")?;
 
         let mut tracks = Vec::new();
+        let mut out_of_scope = Vec::new();
         let mut sql = connection.prepare(
             "SELECT s.sync_id,e.title,ia.item_artist,al.album,ar.album_artist,e.sort_title,ia.sort_item_artist,al.sort_album,ar.sort_album_artist,g.genre,c.composer,e.comment,i.is_compilation,i.track_number,e.track_count,i.disc_number,e.disc_count,e.year,e.total_time_ms,e.file_size,b.path,e.location,st.is_placeholder,st.has_non_purgeable_asset,al.sync_id,ar.sync_id FROM item i JOIN item_store s USING(item_pid) JOIN item_extra e USING(item_pid) JOIN item_state st USING(item_pid) JOIN item_artist ia USING(item_artist_pid) LEFT JOIN album al USING(album_pid) LEFT JOIN album_artist ar USING(album_artist_pid) LEFT JOIN genre g USING(genre_id) LEFT JOIN composer c USING(composer_pid) LEFT JOIN base_location b USING(base_location_id) WHERE i.media_type=8 AND i.remote_location_id=0 ORDER BY s.sync_id",
         )?;
@@ -250,15 +256,15 @@ impl Catalogue {
                 disc_number, disc_count, year, duration, file_size, base, leaf, placeholder,
                 non_purgeable, album_sync_id, artist_sync_id) = row;
             if sync_id == 0 {
-                // Account, cloud, subscription and purchase rows are out of
-                // scope: the local protocol cannot safely manage them.
                 continue;
             }
             ensure!(seen.insert(sync_id), "duplicate track sync identity {sync_id}");
-            let path = match (base, leaf) {
-                (Some(base), leaf) if !leaf.is_empty() => music_path(&base, &leaf)?,
-                (Some(base), leaf) if base.is_empty() && leaf.is_empty() => String::new(),
-                _ => bail!("track {sync_id} has a malformed media location"),
+            let path = match classify_row(sync_id, base.as_deref(), &leaf, placeholder != 0, non_purgeable != 0)? {
+                RowScope::Local(path) => path,
+                RowScope::OutOfScope(reason) => {
+                    out_of_scope.push(OutOfScope { sync_id, reason });
+                    continue;
+                }
             };
             ensure!(file_size >= 0 && duration >= 0.0, "negative catalog size or duration");
             tracks.push(Track {
@@ -284,8 +290,6 @@ impl Catalogue {
                 disc_count: disc_count.max(0) as u32,
                 duration_ms: duration.round() as u64,
                 file_size: file_size as u64,
-                is_placeholder: placeholder != 0,
-                has_non_purgeable_asset: non_purgeable != 0,
                 sort_album_artist,
             });
         }
@@ -298,7 +302,40 @@ impl Catalogue {
             synced_items: count("SELECT count(*) FROM item_store WHERE sync_id<>0")?,
             synced_containers: count("SELECT count(*) FROM container WHERE sync_id<>0")?,
         };
-        Ok(Snapshot { identity, database_pid: database_pid as u64, primary_container_pid: primary_container_pid as u64, media_anchor, tracks, state })
+        Ok(Snapshot { identity, database_pid: database_pid as u64, primary_container_pid: primary_container_pid as u64, media_anchor, tracks, out_of_scope, state })
+    }
+}
+
+enum RowScope {
+    Local(String),
+    OutOfScope(&'static str),
+}
+
+fn classify_row(
+    sync_id: u64,
+    base: Option<&str>,
+    leaf: &str,
+    placeholder: bool,
+    non_purgeable: bool,
+) -> Result<RowScope> {
+    let path = match base {
+        Some(base) if base.starts_with("iTunes_Control/Music/") => Some(music_path(base, leaf)?),
+        Some(base) if base.is_empty() && leaf.is_empty() => Some(String::new()),
+        None if leaf.is_empty() => Some(String::new()),
+        Some(base) if base.is_empty() => bail!("track {sync_id} has a leaf path but no base location"),
+        None => bail!("track {sync_id} has a leaf path but no base location"),
+        Some(_) => None,
+    };
+    if placeholder || non_purgeable {
+        ensure!(
+            path.as_deref().is_none_or(str::is_empty),
+            "track {sync_id} has a local Music asset but is flagged placeholder or non-purgeable; refusing to classify it"
+        );
+        return Ok(RowScope::OutOfScope(if placeholder { "placeholder" } else { "non-purgeable asset" }));
+    }
+    match path {
+        Some(path) => Ok(RowScope::Local(path)),
+        None => Ok(RowScope::OutOfScope("non-local location")),
     }
 }
 
@@ -355,5 +392,36 @@ mod tests {
         assert!(music_path("iTunes_Control/Music/F39", "ABCD.m4a").is_ok());
         assert!(music_path("iTunes_Control/Other/F39", "ABCD.m4a").is_err());
         assert!(music_path("iTunes_Control/Music/F39", "../evil").is_err());
+    }
+
+    #[test]
+    fn classifies_local_rows_and_excludes_cloud_rows() {
+        assert!(matches!(
+            classify_row(5, Some("iTunes_Control/Music/F01"), "ABCD.mp3", false, false).unwrap(),
+            RowScope::Local(path) if path == "iTunes_Control/Music/F01/ABCD.mp3"
+        ));
+        assert!(matches!(
+            classify_row(5, None, "", false, false).unwrap(),
+            RowScope::Local(path) if path.is_empty()
+        ));
+        assert!(matches!(
+            classify_row(5, Some("https://example.com/music"), "song.mp3", false, false).unwrap(),
+            RowScope::OutOfScope("non-local location")
+        ));
+        assert!(matches!(
+            classify_row(5, None, "", true, false).unwrap(),
+            RowScope::OutOfScope("placeholder")
+        ));
+        assert!(matches!(
+            classify_row(5, None, "", false, true).unwrap(),
+            RowScope::OutOfScope("non-purgeable asset")
+        ));
+    }
+
+    #[test]
+    fn refuses_ambiguous_placeholder_with_a_local_asset() {
+        assert!(classify_row(5, Some("iTunes_Control/Music/F01"), "ABCD.mp3", true, false).is_err());
+        assert!(classify_row(5, Some("iTunes_Control/Music/F01"), "ABCD.mp3", false, true).is_err());
+        assert!(classify_row(5, None, "song.mp3", false, false).is_err());
     }
 }

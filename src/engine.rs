@@ -136,7 +136,15 @@ fn sync(source: &Path, device_udid: Option<&str>, dry_run: bool, verify: bool, a
     let mut cached = load_cache(&cache_path)?;
 
     let mut device_state = store.state.devices.get(&udid).cloned().unwrap_or_default();
-    if snapshot.state.is_uninitialized() {
+    let scan = source::scan(&source_root, &cached.files, verify)
+        .map_err(|e| AppError::new(4, e))?;
+    println!("Scanned {} source files ({} ignored, {} cache hits, {} hashed).",
+        scan.files.len(), scan.ignored_nonaudio, scan.cache_hits, scan.files_hashed);
+
+    if !snapshot.out_of_scope.is_empty() {
+        println!("Leaving {} out-of-scope library row(s) untouched (cloud, subscription or purchased items; the local sync protocol cannot manage them).", snapshot.out_of_scope.len());
+    }
+    if should_initialize(dry_run, snapshot.state.is_uninitialized()) {
         println!("Genuinely new Music library: establishing a stable identity and hidden playlist.");
         initialize(&mut device, &mut afc, &state_dir)
             .map_err(|e| AppError::new(5, e))?;
@@ -147,14 +155,11 @@ fn sync(source: &Path, device_udid: Option<&str>, dry_run: bool, verify: bool, a
             return Err(AppError::new(5, anyhow::anyhow!("initialization did not establish a library identity")));
         }
         println!("Library {} initialized; continuing with the source sync.", snapshot.identity.library_id);
+    } else if dry_run && snapshot.state.is_uninitialized() {
+        println!("Dry run: an uninitialized Music library would be initialized by the first real sync.");
     }
     store.bind(&udid, &source_root.to_string_lossy(), &snapshot.identity.library_id)
         .map_err(|e| AppError::new(4, e))?;
-
-    let scan = source::scan(&source_root, &cached.files, verify)
-        .map_err(|e| AppError::new(4, e))?;
-    println!("Scanned {} source files ({} ignored, {} cache hits, {} hashed).",
-        scan.files.len(), scan.ignored_nonaudio, scan.cache_hits, scan.files_hashed);
 
     let device_digests = if verify || needs_cold_comparison(&scan, &device_state) {
         hash_unbound_phone_audio(&mut afc, &snapshot, &device_state)
@@ -231,6 +236,10 @@ fn sync(source: &Path, device_udid: Option<&str>, dry_run: bool, verify: bool, a
         }
     }
     Ok(())
+}
+
+fn should_initialize(dry_run: bool, uninitialized: bool) -> bool {
+    uninitialized && !dry_run
 }
 
 fn needs_cold_comparison(scan: &SourceSnapshot, state: &DeviceState) -> bool {
@@ -831,6 +840,14 @@ mod tests {
             state.pending.is_some(),
             state.pending.as_ref().and_then(|p| p.targets.first()).map(|t| t.settled));
         (result, state, event_summary)
+    }
+
+    #[test]
+    fn dry_run_never_initializes_the_library() {
+        assert!(!should_initialize(true, true));
+        assert!(!should_initialize(true, false));
+        assert!(should_initialize(false, true));
+        assert!(!should_initialize(false, false));
     }
 
     #[test]

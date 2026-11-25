@@ -339,8 +339,7 @@ pub(crate) mod tests {
             sort_title: "Title".into(), sort_artist: "Artist".into(), sort_album: "Album".into(),
             sort_album_artist: String::new(), genre: None, composer: None, comment: None,
             compilation: false, year: 0, track_number: 0, track_count: 0, disc_number: 0,
-            disc_count: 0, duration_ms: 1000, file_size: 100, is_placeholder: false,
-            has_non_purgeable_asset: false,
+            disc_count: 0, duration_ms: 1000, file_size: 100,
         }
     }
 
@@ -359,6 +358,7 @@ pub(crate) mod tests {
                 catalog_id: 1, user_id: 2, library_id: "0000000000000003".into(),
             },
             database_pid: 10, primary_container_pid: 11, media_anchor: 5, tracks,
+            out_of_scope: Vec::new(),
             state: crate::catalogue::LibraryState { db_info_rows: 1, synced_items, synced_containers: 1 },
         }
     }
@@ -431,8 +431,7 @@ pub(crate) mod tests {
             sort_title: String::new(), sort_artist: String::new(), sort_album: String::new(),
             sort_album_artist: String::new(), genre: None, composer: None, comment: None,
             compilation: false, year: 0, track_number: 0, track_count: 0, disc_number: 0,
-            disc_count: 0, duration_ms: 0, file_size: 0, is_placeholder: false,
-            has_non_purgeable_asset: false,
+            disc_count: 0, duration_ms: 0, file_size: 0,
         };
         let mut ids = IdAllocator::new(&[track]);
         assert_ne!(ids.allocate(), 5);
