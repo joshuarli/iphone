@@ -19,15 +19,6 @@ Next: 7
 - **Fix with:** reference-parity
 - **Effort:** M
 
-### IMS-3 · P2 · Combined audio and artwork requests are completed twice
-
-- **Area:** ATC protocol
-- **Where:** src/engine.rs:411-451; src/atc/mod.rs:383-407; rustunes@70345d15:crates/music-protocol/src/protocol/session/tests/dynamic.rs:211; rustunes@70345d15:crates/music-protocol/src/protocol/ancillary.rs:151-160
-- **Problem:** For a manifest request whose AssetParts include audio and artwork, apply_with_stream sends FileComplete once after audio and a second time after artwork. The adapted rustunes protocol evidence says an insertion with artwork uses AssetParts 3 and is completed once with the audio path. The duplicate completion can make the native feature fail or leave the session in an unexpected state; the offline fake only requests part 1, so this shape is untested.
-- **Recommendation:** Stage all requested parts first, then send the single native completion for the asset with the audio destination; add a socket-pair test with AssetParts 3 that asserts exactly one FileComplete and the artwork write order.
-- **Fix with:** reference-parity
-- **Effort:** M
-
 ### IMS-4 · P2 · Audio and artwork size limits are enforced after metadata mutation
 
 - **Area:** preflight

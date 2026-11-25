@@ -408,8 +408,9 @@ fn apply_with_stream(
         for request in requests {
             let sync_id = request.asset_id.parse::<u64>().context("phone returned a non-numeric AssetID")?;
             let file = by_id.get(&sync_id).copied();
-            if request.parts & atc::PART_AUDIO != 0 {
-                if let Some(file) = file {
+            let mut completed_path = None;
+            if let Some(file) = file {
+                if request.parts & atc::PART_AUDIO != 0 {
                     let before = std::fs::symlink_metadata(&file.absolute_path)?;
                     let bytes = std::fs::read(&file.absolute_path)?;
                     let after = std::fs::symlink_metadata(&file.absolute_path)?;
@@ -423,19 +424,14 @@ fn apply_with_stream(
                     afc.write_new(&staged, &bytes, MAX_AUDIO)?;
                     let written = afc.hash_file(&staged, MAX_AUDIO)?;
                     ensure!(written == file.digest, "staged audio for {} failed host-side verification", file.relative_path);
-                    let permanent = plan.actions.iter().find_map(|action| match action {
+                    completed_path = Some(plan.actions.iter().find_map(|action| match action {
                         Action::Insert { sync_id: id, path, .. } | Action::Replace { sync_id: id, path, .. }
                             if *id == sync_id => Some(path.clone()),
                         _ => None,
-                    }).context("no permanent path for an inserted asset")?;
+                    }).context("no permanent path for an inserted asset")?);
                     afc.rename(&staged, &format!("Airlock/Media/{}", request.asset_id))?;
-                    session.complete_asset(&request.asset_id, &permanent)?;
-                } else {
-                    session.decline_asset(&request.asset_id)?;
                 }
-            }
-            if request.parts & atc::PART_ARTWORK != 0 {
-                if let Some(file) = file {
+                if request.parts & atc::PART_ARTWORK != 0 {
                     let cached_art = device_state.files.get(&file.relative_path)
                         .and_then(|entry| source::cover_bytes(entry).ok())
                         .filter(|bytes| !bytes.is_empty());
@@ -445,12 +441,14 @@ fn apply_with_stream(
                         let path = format!("Airlock/Media/Artwork/{}", request.asset_id);
                         afc.write_new(&path, bytes, MAX_ARTWORK)?;
                     }
-                    session.complete_asset(&request.asset_id, "")?;
-                } else {
-                    session.decline_asset(&request.asset_id)?;
+                    if completed_path.is_none() {
+                        completed_path = Some(String::new());
+                    }
                 }
             }
-            if request.parts & atc::PART_GENIUS != 0 && request.parts & (atc::PART_AUDIO | atc::PART_ARTWORK) == 0 {
+            if let Some(path) = completed_path {
+                session.complete_asset(&request.asset_id, &path)?;
+            } else {
                 session.decline_asset(&request.asset_id)?;
             }
             if let Some(target) = device_state.pending.as_mut().and_then(|p| p.targets.iter_mut().find(|t| t.sync_id == sync_id)) {
@@ -657,6 +655,7 @@ mod tests {
         collections::HashMap,
         io::{Read, Write},
         os::unix::net::UnixStream,
+        sync::{Arc, Mutex},
     };
 
     struct TempDir(std::path::PathBuf);
@@ -700,7 +699,7 @@ mod tests {
 
     /// In-memory AFC peer. `fail_open` makes FileOpen on a matching path
     /// return an error, which injects a fault at a precise protocol step.
-    fn serve_afc(mut phone: UnixStream, fail_open: Option<String>) {
+    fn serve_afc(mut phone: UnixStream, fail_open: Option<String>, events: Arc<Mutex<Vec<String>>>) {
         let mut files: HashMap<String, Vec<u8>> = HashMap::new();
         let mut descriptors: HashMap<u64, String> = HashMap::new();
         let mut next_fd = 9u64;
@@ -742,6 +741,7 @@ mod tests {
                         let fd = next_fd;
                         next_fd += 1;
                         descriptors.insert(fd, path.clone());
+                        events.lock().unwrap().push(format!("open:{path}"));
                         files.entry(path).or_default();
                         afc_frame(sequence, 0x0d, &fd.to_le_bytes(), &[])
                     }
@@ -772,6 +772,7 @@ mod tests {
                     if parts.len() == 2 {
                         let from = String::from_utf8_lossy(parts[0]).into_owned();
                         let to = String::from_utf8_lossy(parts[1]).into_owned();
+                        events.lock().unwrap().push(format!("rename:{from}->{to}"));
                         if let Some(bytes) = files.remove(&from) { files.insert(to, bytes); }
                     }
                     status(sequence, 0)
@@ -824,13 +825,19 @@ mod tests {
 
     /// Fake ATC peer: completes the handshake, then reacts to metadata as
     /// configured. `Disconnect` injects a drop after the phone committed.
-    fn serve_atc(phone: UnixStream, after: AfterMetadata, asset_id: &str) {
+    fn serve_atc(
+        phone: UnixStream,
+        after: AfterMetadata,
+        asset_id: &str,
+        parts: u64,
+        completions: Arc<Mutex<Vec<String>>>,
+    ) -> std::thread::JoinHandle<()> {
         let vectors: Vec<plist::Value> = plist::Value::from_reader(std::io::Cursor::new(include_bytes!(
             "../tests/fixtures/grappa-fixed-vectors.plist"
         ))).unwrap().into_array().unwrap();
         let reply = vectors[0].as_dictionary().unwrap()["reply"].as_data().unwrap().to_vec();
         let asset_id = asset_id.to_owned();
-        let _ = std::thread::spawn(move || {
+        std::thread::spawn(move || {
             let mut phone = phone;
             let _ = atc_read(&mut phone); // Ping
             let _ = phone.write_all(&atc_frame(&message("Pong", 1, None)));
@@ -861,23 +868,34 @@ mod tests {
                         ("AssetType", plist::Value::String("Music".into())),
                         ("IsDownload", true.into()),
                         ("AssetID", plist::Value::String(asset_id.clone())),
-                        ("Variant", dict([("AssetParts", 1u64.into())])),
+                        ("Variant", dict([("AssetParts", parts.into())])),
                     ]);
                     let manifest = dict([("Media", plist::Value::Array(vec![asset]))]);
                     let _ = phone.write_all(&atc_frame(&message("AssetManifest", 2, Some(manifest))));
+                    let mut finished = false;
                     loop {
                         let incoming = match atc_read(&mut phone) {
                             Ok(value) => value,
                             Err(_) => break,
                         };
                         if incoming.as_dictionary().and_then(|d| d.get("Command")).and_then(plist::Value::as_string) == Some("FileComplete") {
-                            let _ = phone.write_all(&atc_frame(&message("SyncFinished", 2, None)));
-                            break;
+                            let path = incoming.as_dictionary()
+                                .and_then(|d| d.get("Params"))
+                                .and_then(plist::Value::as_dictionary)
+                                .and_then(|p| p.get("AssetPath"))
+                                .and_then(plist::Value::as_string)
+                                .unwrap_or_default()
+                                .to_owned();
+                            completions.lock().unwrap().push(path);
+                            if !finished {
+                                let _ = phone.write_all(&atc_frame(&message("SyncFinished", 2, None)));
+                                finished = true;
+                            }
                         }
                     }
                 }
             }
-        });
+        })
     }
 
     fn scenario() -> (TempDir, SourceSnapshot, Plan, DeviceState) {
@@ -931,16 +949,40 @@ mod tests {
         track
     }
 
-    fn run_attempt(
-        after: AfterMetadata,
-        fail_open: Option<&str>,
-    ) -> (std::result::Result<(), anyhow::Error>, DeviceState, String) {
-        let (_root, scan, plan, mut state) = scenario();
+    type Attempt = (
+        std::result::Result<(), anyhow::Error>,
+        DeviceState,
+        String,
+        Arc<Mutex<Vec<String>>>,
+        Arc<Mutex<Vec<String>>>,
+        std::thread::JoinHandle<()>,
+    );
+
+    fn run_attempt(after: AfterMetadata, fail_open: Option<&str>) -> (std::result::Result<(), anyhow::Error>, DeviceState, String) {
+        let (result, state, summary, _completions, _events, atc_thread) = run_attempt_with(after, fail_open, atc::PART_AUDIO, false);
+        atc_thread.join().unwrap();
+        (result, state, summary)
+    }
+
+    fn run_attempt_with(after: AfterMetadata, fail_open: Option<&str>, parts: u64, with_cover: bool) -> Attempt {
+        let (_root, mut scan, plan, mut state) = scenario();
+        if with_cover {
+            scan.files[0].cover = Some(crate::source::Cover {
+                bytes: vec![0xff, 0xd8, 0xff, 0xd9],
+                sha256: "cover".into(),
+                checksum: 4,
+            });
+        }
         let (local_afc, phone_afc) = UnixStream::pair().unwrap();
         let (local_atc, phone_atc) = UnixStream::pair().unwrap();
         let fail_open: Option<String> = fail_open.map(str::to_owned);
-        let afc_thread = std::thread::spawn(move || serve_afc(phone_afc, fail_open));
-        serve_atc(phone_atc, after, "65540");
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let completions = Arc::new(Mutex::new(Vec::new()));
+        let afc_thread = std::thread::spawn({
+            let events = Arc::clone(&events);
+            move || serve_afc(phone_afc, fail_open, events)
+        });
+        let atc_thread = serve_atc(phone_atc, after, "65540", parts, Arc::clone(&completions));
         let mut afc = Afc::new(Stream::plain(local_afc));
         let operation = metadata::session(
             CatalogIdentity { database_pid: 10, primary_container_pid: 11, media_anchor: 5 },
@@ -956,7 +998,7 @@ mod tests {
         let event_summary = format!("pending={:?} settled={:?}",
             state.pending.is_some(),
             state.pending.as_ref().and_then(|p| p.targets.first()).map(|t| t.settled));
-        (result, state, event_summary)
+        (result, state, event_summary, completions, events, atc_thread)
     }
 
     #[test]
@@ -1035,6 +1077,28 @@ mod tests {
         let present = plan::tests::sample_snapshot(vec![plan::tests::sample_track(65540)]);
         assert!(verify_catalogue(&present, &remove, &scan).is_err());
         assert!(verify_catalogue(&plan::tests::sample_snapshot(vec![]), &remove, &scan).is_ok());
+    }
+
+    #[test]
+    fn combined_audio_and_artwork_request_completes_once_with_the_audio_path() {
+        let (result, state, _summary, completions, events, atc_thread) = run_attempt_with(
+            AfterMetadata::ManifestThenFinished, None, atc::PART_AUDIO | atc::PART_ARTWORK, true,
+        );
+        atc_thread.join().unwrap();
+        assert!(result.is_ok(), "a single completed asset must finish the session: {result:?}");
+        let completions = completions.lock().unwrap();
+        assert_eq!(completions.len(), 1, "one asset request must produce one FileComplete: {completions:?}");
+        assert_eq!(completions[0], "iTunes_Control/Music/F40/AAAA.mp3");
+
+        let audio = "open:Airlock/Media/65540.mp3";
+        let rename = "rename:Airlock/Media/65540.mp3->Airlock/Media/65540";
+        let artwork = "open:Airlock/Media/Artwork/65540";
+        let events = events.lock().unwrap();
+        let staged = events.iter().position(|event| event == audio).expect("audio staging missing");
+        let renamed = events.iter().position(|event| event == rename).expect("audio rename missing");
+        let artwork_write = events.iter().position(|event| event == artwork).expect("artwork write missing");
+        assert!(staged < renamed && renamed < artwork_write, "artwork must be staged before completion: {events:?}");
+        assert!(state.pending.unwrap().targets[0].settled);
     }
 
     #[test]
