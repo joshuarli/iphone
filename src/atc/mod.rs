@@ -5,7 +5,7 @@ pub mod templates;
 use std::{
     collections::VecDeque,
     io::{self, Cursor, Read},
-    sync::mpsc::{self, Receiver, Sender},
+    sync::mpsc::{self, Receiver, SyncSender, sync_channel},
     thread::{self, JoinHandle},
     time::Duration,
 };
@@ -17,6 +17,7 @@ use crate::device::{afc::Afc, stream::{Stream, write_all}};
 
 const MAX_FRAME: usize = 16 * 1024 * 1024;
 const POLL_INTERVAL: Duration = Duration::from_millis(20);
+const MAX_QUEUED_FRAMES: usize = 256;
 pub const METADATA_PATH: &str = "iTunes_Control/Sync/Media/Sync_00000000.plist";
 pub const SIGNATURE_PATH: &str = "iTunes_Control/Sync/Media/Sync_00000000.plist.cig";
 
@@ -44,7 +45,10 @@ impl FrameReader {
     fn poll(&mut self, stream: &mut Stream) -> Result<Option<Value>> {
         loop {
             if self.length.is_none() && self.buffer.len() >= 4 {
-                let length = u32::from_le_bytes(self.buffer[..4].try_into().unwrap()) as usize;
+                let header: [u8; 4] = self.buffer[..4]
+                    .try_into()
+                    .expect("four-byte ATC frame header");
+                let length = u32::from_le_bytes(header) as usize;
                 ensure!(length > 0 && length <= MAX_FRAME, "invalid ATC frame length {length}");
                 self.length = Some(length);
             }
@@ -84,7 +88,7 @@ fn encode_frame(value: &Value) -> Result<Vec<u8>> {
 
 /// One owner reads the ATC stream even while AFC uploads occupy the caller.
 /// Pings are answered there, so the phone is never left waiting for a Pong.
-fn pump(mut stream: Stream, commands: Receiver<Command>, replies: Sender<Reply>) {
+fn pump(mut stream: Stream, commands: Receiver<Command>, replies: SyncSender<Reply>) {
     if let Err(error) = stream.set_read_timeout(Some(POLL_INTERVAL)) {
         let _ = replies.send(Reply::Frame(Err(anyhow!(error).context("setting ATC poll timeout"))));
         return;
@@ -138,6 +142,9 @@ fn pump(mut stream: Stream, commands: Receiver<Command>, replies: Sender<Reply>)
                     let _ = replies.send(Reply::Frame(Ok(value)));
                     pending_read = false;
                 } else {
+                    if queued.len() == MAX_QUEUED_FRAMES {
+                        queued.pop_front();
+                    }
                     queued.push_back(value);
                 }
             }
@@ -156,32 +163,51 @@ fn pump(mut stream: Stream, commands: Receiver<Command>, replies: Sender<Reply>)
     }
 }
 
-pub struct Client {
-    commands: Sender<Command>,
+struct Worker {
+    commands: SyncSender<Command>,
     replies: Receiver<Reply>,
-    worker: Option<JoinHandle<()>>,
+    handle: Option<JoinHandle<()>>,
+}
+
+impl Worker {
+    fn spawn(stream: Stream) -> Self {
+        let (command_tx, command_rx) = sync_channel(1);
+        let (reply_tx, reply_rx) = sync_channel(1);
+        let handle = thread::spawn(move || pump(stream, command_rx, reply_tx));
+        Self { commands: command_tx, replies: reply_rx, handle: Some(handle) }
+    }
+}
+
+impl Drop for Worker {
+    fn drop(&mut self) {
+        let _ = self.commands.try_send(Command::Shutdown);
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+pub struct Client {
+    worker: Worker,
 }
 
 impl Client {
     pub fn new(stream: Stream) -> Self {
-        let (command_tx, command_rx) = mpsc::channel();
-        let (reply_tx, reply_rx) = mpsc::channel();
-        let worker = thread::spawn(move || pump(stream, command_rx, reply_tx));
-        Self { commands: command_tx, replies: reply_rx, worker: Some(worker) }
+        Self { worker: Worker::spawn(stream) }
     }
 
     fn send(&mut self, value: &Value) -> Result<()> {
         let frame = encode_frame(value)?;
-        self.commands.send(Command::Write(frame)).context("ATC worker stopped")?;
-        match self.replies.recv().context("ATC worker stopped")? {
+        self.worker.commands.send(Command::Write(frame)).context("ATC worker stopped")?;
+        match self.worker.replies.recv().context("ATC worker stopped")? {
             Reply::Written(result) => result,
             Reply::Frame(_) => bail!("unexpected ATC read reply"),
         }
     }
 
     fn receive_frame(&mut self) -> Result<Value> {
-        self.commands.send(Command::Read).context("ATC worker stopped")?;
-        match self.replies.recv().context("ATC worker stopped")? {
+        self.worker.commands.send(Command::Read).context("ATC worker stopped")?;
+        match self.worker.replies.recv().context("ATC worker stopped")? {
             Reply::Frame(result) => result,
             Reply::Written(_) => bail!("unexpected ATC write reply"),
         }
@@ -256,15 +282,6 @@ impl Client {
             }
         }
         bail!("ATC handshake frame limit reached")
-    }
-}
-
-impl Drop for Client {
-    fn drop(&mut self) {
-        let _ = self.commands.send(Command::Shutdown);
-        if let Some(worker) = self.worker.take() {
-            let _ = worker.join();
-        }
     }
 }
 

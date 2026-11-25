@@ -290,17 +290,20 @@ fn build_operation(identity: CatalogIdentity, timestamp: SystemTime, plan: &Plan
             Action::Remove { sync_id, .. } => deletes.push(*sync_id),
             Action::Replace { old_sync_id, relative, sync_id, album_pid, artist_pid, .. } => {
                 deletes.push(*old_sync_id);
-                let file = files[relative.as_str()];
+                let file = *files.get(relative.as_str())
+                    .with_context(|| format!("planned source file {relative} is missing"))?;
                 inserts.push(plan::wire_for(file, *sync_id, *album_pid, *artist_pid,
                     Some(file.artwork_checksum), Some(artwork_cache_id(file))));
             }
             Action::MetadataRepair { relative, sync_id, album_pid, artist_pid } => {
-                let file = files[relative.as_str()];
+                let file = *files.get(relative.as_str())
+                    .with_context(|| format!("planned source file {relative} is missing"))?;
                 repairs.push((*sync_id, plan::wire_for(file, *sync_id, *album_pid, *artist_pid,
                     Some(file.artwork_checksum), Some(artwork_cache_id(file)))));
             }
             Action::Insert { relative, sync_id, album_pid, artist_pid, .. } => {
-                let file = files[relative.as_str()];
+                let file = *files.get(relative.as_str())
+                    .with_context(|| format!("planned source file {relative} is missing"))?;
                 inserts.push(plan::wire_for(file, *sync_id, *album_pid, *artist_pid,
                     Some(file.artwork_checksum), Some(artwork_cache_id(file))));
             }
@@ -534,12 +537,14 @@ fn verify_catalogue(observed: &Snapshot, plan: &Plan, scan: &SourceSnapshot) -> 
             | Action::Replace { relative, sync_id, path, .. } => {
                 let track = tracks.get(sync_id).with_context(|| format!("inserted track {sync_id} is absent from the observed catalogue"))?;
                 ensure!(track.path == *path, "inserted track {sync_id} has an unexpected installed path");
-                let file = files[relative.as_str()];
+                let file = *files.get(relative.as_str())
+                    .with_context(|| format!("planned source file {relative} is missing"))?;
                 ensure!(track.file_size == file.file_size, "inserted track {sync_id} has an unexpected size");
             }
             Action::MetadataRepair { relative, sync_id, .. } => {
                 let track = tracks.get(sync_id).with_context(|| format!("repaired track {sync_id} is absent from the observed catalogue"))?;
-                let file = files[relative.as_str()];
+                let file = *files.get(relative.as_str())
+                    .with_context(|| format!("planned source file {relative} is missing"))?;
                 ensure!(plan::metadata_matches(file, track), "track {sync_id} metadata did not converge");
             }
             Action::Remove { sync_id, .. } => {
@@ -556,7 +561,8 @@ fn verify_assets(afc: &mut crate::device::afc::Afc, plan: &Plan, scan: &SourceSn
     for action in &plan.actions {
         if let Action::Insert { relative, path, .. } | Action::Replace { relative, path, .. } = action {
             let installed = afc.file_size(path).with_context(|| format!("installed asset {path} is unreadable"))?;
-            let file = files[relative.as_str()];
+            let file = *files.get(relative.as_str())
+                .with_context(|| format!("planned source file {relative} is missing"))?;
             ensure!(installed == file.file_size, "installed asset {path} has {installed} bytes, expected {}", file.file_size);
         }
     }
