@@ -32,6 +32,14 @@ impl Stream {
         socket.set_write_timeout(timeout)
     }
 
+    pub fn set_read_timeout(&mut self, timeout: Option<Duration>) -> io::Result<()> {
+        let socket = match self {
+            Self::Plain(s) => s,
+            Self::Tls(s) => &mut s.sock,
+        };
+        socket.set_read_timeout(timeout)
+    }
+
     pub fn upgrade_to_tls(
         self,
         config: std::sync::Arc<rustls::ClientConfig>,

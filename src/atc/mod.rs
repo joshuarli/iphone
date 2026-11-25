@@ -2,50 +2,189 @@ pub mod metadata;
 pub mod signing;
 pub mod templates;
 
-use std::{io::{Cursor, Read}, time::Duration};
+use std::{
+    collections::VecDeque,
+    io::{self, Cursor, Read},
+    sync::mpsc::{self, Receiver, Sender},
+    thread::{self, JoinHandle},
+    time::Duration,
+};
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use plist::{Dictionary, Value};
 
-use crate::device::{afc::Afc, stream::{Stream, read_exact_bounded, write_all}};
+use crate::device::{afc::Afc, stream::{Stream, write_all}};
 
 const MAX_FRAME: usize = 16 * 1024 * 1024;
+const POLL_INTERVAL: Duration = Duration::from_millis(20);
 pub const METADATA_PATH: &str = "iTunes_Control/Sync/Media/Sync_00000000.plist";
 pub const SIGNATURE_PATH: &str = "iTunes_Control/Sync/Media/Sync_00000000.plist.cig";
 
+enum Command {
+    Write(Vec<u8>),
+    Read,
+    Shutdown,
+}
+
+enum Reply {
+    Written(Result<()>),
+    Frame(Result<Value>),
+}
+
+struct FrameReader {
+    buffer: Vec<u8>,
+    length: Option<usize>,
+}
+
+impl FrameReader {
+    fn new() -> Self {
+        Self { buffer: Vec::new(), length: None }
+    }
+
+    fn poll(&mut self, stream: &mut Stream) -> Result<Option<Value>> {
+        loop {
+            if self.length.is_none() && self.buffer.len() >= 4 {
+                let length = u32::from_le_bytes(self.buffer[..4].try_into().unwrap()) as usize;
+                ensure!(length > 0 && length <= MAX_FRAME, "invalid ATC frame length {length}");
+                self.length = Some(length);
+            }
+            let end = self.length.map_or(4, |length| 4 + length);
+            if self.buffer.len() >= end {
+                let body = self.buffer[4..end].to_vec();
+                self.buffer.drain(..end);
+                self.length = None;
+                return Ok(Some(
+                    plist::Value::from_reader(Cursor::new(body)).context("decoding ATC plist")?,
+                ));
+            }
+            let mut chunk = [0u8; 8192];
+            let want = (end - self.buffer.len()).min(chunk.len());
+            match stream.read(&mut chunk[..want]) {
+                Ok(0) => bail!("ATC connection closed mid-frame"),
+                Ok(count) => self.buffer.extend_from_slice(&chunk[..count]),
+                Err(error) if matches!(
+                    error.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut | io::ErrorKind::Interrupted
+                ) => return Ok(None),
+                Err(error) => return Err(error).context("reading ATC frame"),
+            }
+        }
+    }
+}
+
+fn encode_frame(value: &Value) -> Result<Vec<u8>> {
+    let mut payload = Vec::new();
+    value.to_writer_binary(&mut payload).context("encoding ATC plist")?;
+    ensure!(!payload.is_empty() && payload.len() <= MAX_FRAME, "invalid ATC payload length");
+    let mut frame = Vec::with_capacity(payload.len() + 4);
+    frame.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+    frame.extend_from_slice(&payload);
+    Ok(frame)
+}
+
+/// One owner reads the ATC stream even while AFC uploads occupy the caller.
+/// Pings are answered there, so the phone is never left waiting for a Pong.
+fn pump(mut stream: Stream, commands: Receiver<Command>, replies: Sender<Reply>) {
+    if let Err(error) = stream.set_read_timeout(Some(POLL_INTERVAL)) {
+        let _ = replies.send(Reply::Frame(Err(anyhow!(error).context("setting ATC poll timeout"))));
+        return;
+    }
+    let mut reader = FrameReader::new();
+    let mut pending_read = false;
+    let mut queued: VecDeque<Value> = VecDeque::new();
+    let mut fatal: Option<String> = None;
+    loop {
+        match commands.try_recv() {
+            Ok(Command::Write(frame)) => {
+                let result = write_all(&mut stream, &frame);
+                if let Err(error) = &result {
+                    fatal = Some(error.to_string());
+                }
+                if replies.send(Reply::Written(result)).is_err() {
+                    return;
+                }
+                continue;
+            }
+            Ok(Command::Read) => {
+                if let Some(error) = &fatal {
+                    let result = Err(anyhow!(error.clone()));
+                    if replies.send(Reply::Frame(result)).is_err() {
+                        return;
+                    }
+                    continue;
+                }
+                if let Some(value) = queued.pop_front() {
+                    let _ = replies.send(Reply::Frame(Ok(value)));
+                    continue;
+                }
+                pending_read = true;
+            }
+            Ok(Command::Shutdown) | Err(mpsc::TryRecvError::Disconnected) => return,
+            Err(mpsc::TryRecvError::Empty) => {}
+        }
+
+        match reader.poll(&mut stream) {
+            Ok(Some(value)) => {
+                if command(&value) == "Ping" {
+                    if let Some(session) = value.as_dictionary().and_then(|dictionary| dictionary.get("Session")).cloned() {
+                        let pong = dictionary([("Session", session), ("Command", "Pong".into())]);
+                        if let Ok(frame) = encode_frame(&Value::Dictionary(pong))
+                            && let Err(error) = write_all(&mut stream, &frame)
+                        {
+                            fatal = Some(error.to_string());
+                        }
+                    }
+                } else if pending_read {
+                    let _ = replies.send(Reply::Frame(Ok(value)));
+                    pending_read = false;
+                } else {
+                    queued.push_back(value);
+                }
+            }
+            Ok(None) => {}
+            Err(error) => {
+                if pending_read {
+                    let _ = replies.send(Reply::Frame(Err(error)));
+                }
+                return;
+            }
+        }
+        if pending_read && let Some(value) = queued.pop_front() {
+            let _ = replies.send(Reply::Frame(Ok(value)));
+            pending_read = false;
+        }
+    }
+}
+
 pub struct Client {
-    stream: Stream,
-    trace: Vec<String>,
+    commands: Sender<Command>,
+    replies: Receiver<Reply>,
+    worker: Option<JoinHandle<()>>,
 }
 
 impl Client {
     pub fn new(stream: Stream) -> Self {
-        Self { stream, trace: Vec::new() }
-    }
-
-    pub fn trace(&self) -> &[String] {
-        &self.trace
+        let (command_tx, command_rx) = mpsc::channel();
+        let (reply_tx, reply_rx) = mpsc::channel();
+        let worker = thread::spawn(move || pump(stream, command_rx, reply_tx));
+        Self { commands: command_tx, replies: reply_rx, worker: Some(worker) }
     }
 
     fn send(&mut self, value: &Value) -> Result<()> {
-        let mut payload = Vec::new();
-        value.to_writer_binary(&mut payload).context("encoding ATC plist")?;
-        ensure!(!payload.is_empty() && payload.len() <= MAX_FRAME, "invalid ATC payload length");
-        let mut frame = Vec::with_capacity(payload.len() + 4);
-        frame.extend_from_slice(&(payload.len() as u32).to_le_bytes());
-        frame.extend_from_slice(&payload);
-        self.trace.push(format!("out: {}", command(value)));
-        write_all(&mut self.stream, &frame)
+        let frame = encode_frame(value)?;
+        self.commands.send(Command::Write(frame)).context("ATC worker stopped")?;
+        match self.replies.recv().context("ATC worker stopped")? {
+            Reply::Written(result) => result,
+            Reply::Frame(_) => bail!("unexpected ATC read reply"),
+        }
     }
 
     fn receive_frame(&mut self) -> Result<Value> {
-        let mut header = [0u8; 4];
-        self.stream.read_exact(&mut header).context("reading ATC length")?;
-        let length = u32::from_le_bytes(header) as usize;
-        let body = read_exact_bounded(&mut self.stream, length, MAX_FRAME)?;
-        let value: Value = plist::Value::from_reader(Cursor::new(&body)).context("decoding ATC plist")?;
-        self.trace.push(format!("in: {}", command(&value)));
-        Ok(value)
+        self.commands.send(Command::Read).context("ATC worker stopped")?;
+        match self.replies.recv().context("ATC worker stopped")? {
+            Reply::Frame(result) => result,
+            Reply::Written(_) => bail!("unexpected ATC write reply"),
+        }
     }
 
     fn receive(&mut self) -> Result<Value> {
@@ -118,10 +257,14 @@ impl Client {
         }
         bail!("ATC handshake frame limit reached")
     }
+}
 
-    pub fn set_timeout(&mut self, timeout: Duration) -> Result<()> {
-        self.stream.set_timeout(Some(timeout))?;
-        Ok(())
+impl Drop for Client {
+    fn drop(&mut self) {
+        let _ = self.commands.send(Command::Shutdown);
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
     }
 }
 
@@ -155,14 +298,6 @@ pub const PART_GENIUS: u64 = 4;
 impl Session {
     pub fn media_anchor(&self) -> u32 {
         self.media_anchor
-    }
-
-    pub fn trace(&self) -> &[String] {
-        self.client.trace()
-    }
-
-    pub fn set_timeout(&mut self, timeout: Duration) -> Result<()> {
-        self.client.set_timeout(timeout)
     }
 
     /// Stage operation bytes and their signature. Both are read back before
@@ -449,6 +584,16 @@ mod tests {
         let pong = read_frame(&mut phone);
         assert_eq!(pong.as_dictionary().unwrap()["Command"].as_string(), Some("Pong"));
         assert_eq!(pong.as_dictionary().unwrap()["Session"].as_unsigned_integer(), Some(9));
+    }
+
+    #[test]
+    fn pings_are_answered_without_a_read_request() {
+        let (_client, mut phone) = pair();
+        phone.write_all(&frame(&phone_message("Ping", 42, None))).unwrap();
+        std::thread::sleep(Duration::from_millis(120));
+        let pong = read_frame(&mut phone);
+        assert_eq!(pong.as_dictionary().unwrap()["Command"].as_string(), Some("Pong"));
+        assert_eq!(pong.as_dictionary().unwrap()["Session"].as_unsigned_integer(), Some(42));
     }
 
     #[test]
