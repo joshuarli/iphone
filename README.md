@@ -42,9 +42,9 @@ I/O or internal error, `3` device or pairing error, `4` source, preflight or
 catalogue error, `5` mutation error.
 
 State lives in `~/Library/Application Support/imusic-sync` with mode `0700` for
-the directory and `0600` for files. Scoping is to the stable UDID, library
-identity and source root. A per-UDID process lock and a narrow AFC sync lock
-serialize runs of this tool; they do not prove Finder is absent.
+the directory and `0600` for `state.json`. Scoping is to the stable UDID,
+library identity and source root. A per-UDID process lock and a narrow AFC sync
+lock serialize runs of this tool; they do not prove Finder is absent.
 
 ## Supported content
 

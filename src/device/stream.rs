@@ -1,5 +1,3 @@
-// Adapted from jkcoxson/idevice (MIT): the single-owner stream wrapper that
-// carries either a raw usbmuxd socket or an authenticated TLS session.
 use std::{
     io::{self, Read, Write},
     os::unix::net::UnixStream,

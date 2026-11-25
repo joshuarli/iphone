@@ -2,16 +2,12 @@
 
 ## Offline
 
-`cargo test` runs 52 tests covering signing vectors and plist serialization,
-little-endian ATC versus big-endian lockdown framing, Ping/Pong handling
-including a Ping answered with no read request, bounded and malformed frames,
-AFC framing and sequence checks, partial writes, catalogue identity and row
-classification, symlink escape, format and tag reading against licensed
-fixtures, cache fast path and forced rehash, warm no-op/add/remove/replace
-plans, cached renames and duplicate content, batch bounds, dry-run initialization
-gating, bounded AFC lock acquisition and flag cleanup, observed catalogue and
-asset checks, and socket-pair fault injection before metadata commit, during an
-upload, after phone commit and during deletion.
+`cargo test` covers signing vectors, plist and wire framing, AFC sequence and
+partial-write checks, catalogue identity and row classification, symlink escape,
+format and tag reading against licensed fixtures, cache behavior, planner cases,
+batch bounds, dry-run initialization gating, sync-lock cleanup, convergence
+checks, and socket-pair interruption before metadata commit, during an upload,
+after phone commit and during deletion.
 
 Measured on Apple Silicon with six licensed fixture files: cold source scan
 16.9 ms with six hashes; warm scan 0.32 ms with six cache hits and zero hashes.

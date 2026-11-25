@@ -1,5 +1,3 @@
-// Source inventory: bounded recursive traversal, strong digests, focused tag
-// reading (lofty) and embedded-cover extraction. No decoding or transcoding.
 use std::{
     collections::BTreeMap,
     fs,

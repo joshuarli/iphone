@@ -7,8 +7,7 @@ cargo test
 
 `rust-toolchain.toml` pins `nightly-2026-09-15`; keep that pin unless the owner
 asks to change it. The release profile strips symbols, uses thin LTO and one
-codegen unit. The stripped binary is 3,550,352 bytes; `cargo tree --prefix none
-| sort -u` reports 103 lines including the root crate.
+codegen unit.
 
 The shipped graph has no `tokio`, `tokio-util`, `tokio-rustls`, Symphonia,
 FFmpeg/libav, playback engine, mDNS/HTTP server, telemetry or backup service:

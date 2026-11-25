@@ -13,4 +13,6 @@ no Tokio or audio decoding in the shipped graph.
 
 Topics: [architecture](docs/architecture.md), [build and dependencies](docs/build.md),
 [validation and hardware status](docs/testing.md),
-[upstream provenance](UPSTREAM.md), [audio fixtures](tests/fixtures/AUDIO_FIXTURES.md).
+[upstream provenance](UPSTREAM.md), [audio fixtures](tests/fixtures/AUDIO_FIXTURES.md),
+[deferred work](TODO.md) and the
+[interrupted-asset recovery RFC](docs/rfc/IMS-1-interrupted-asset-recovery.md).

@@ -1,5 +1,3 @@
-// Adapted from jkcoxson/idevice (MIT): usbmuxd client framing and the three
-// operations this tool needs (ListDevices, ReadPairRecord, Connect).
 use std::{
     io::{Read, Write},
     os::unix::net::UnixStream,

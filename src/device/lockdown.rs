@@ -1,4 +1,3 @@
-// Adapted from jkcoxson/idevice (MIT): the small lockdown surface used here.
 use std::{io::{Cursor, Read}, time::Duration};
 
 use anyhow::{Context, Result, bail, ensure};

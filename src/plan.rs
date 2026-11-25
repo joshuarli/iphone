@@ -1,5 +1,3 @@
-// Whole-library diff against the authoritative source. Matching is by strong
-// digest plus a persisted binding, never by title/artist guessing.
 use std::collections::{BTreeMap, BTreeSet};
     #[cfg(test)]
     use std::path::PathBuf;

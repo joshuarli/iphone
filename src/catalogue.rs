@@ -1,6 +1,3 @@
-// Reads a bounded, stable copy of MediaLibrary.sqlitedb (plus its WAL) and
-// the library identity from iTunesPrefs. Adapted from the query surface of
-// fbiba/rustunes crates/music-protocol/src/catalogue/{sqlite,identity}.rs (MIT).
 use std::{
     collections::BTreeSet,
     fs,
