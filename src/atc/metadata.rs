@@ -250,13 +250,13 @@ pub fn insert(identity: CatalogIdentity, track: &TrackWire<'_>, timestamp: Syste
     envelope(identity, timestamp, vec![db_update(identity), insert_operation(track)?])
 }
 
-/// One session's whole metadata delta: update_db_info, then deletions, title
-/// repairs and insertions, in the order Apple's host writes them.
+/// One session's whole metadata delta: update_db_info, then deletions,
+/// projection repairs and insertions, in the order Apple's host writes them.
 pub fn session(
     identity: CatalogIdentity,
     timestamp: SystemTime,
     deletes: &[u64],
-    title_repairs: &[(u64, &str, &str)],
+    repairs: &[(u64, TrackWire<'_>)],
     inserts: &[TrackWire<'_>],
 ) -> Result<Vec<u8>> {
     let mut operations = vec![db_update(identity)];
@@ -265,14 +265,9 @@ pub fn session(
         ensure!(*id != 0 && seen.insert(*id), "invalid or duplicate delete target {id}");
         operations.push(dict([("operation", "delete_track".into()), ("pid", (*id as i64).into())]));
     }
-    for (id, title, sort) in title_repairs {
+    for (id, track) in repairs {
         ensure!(*id != 0 && seen.insert(*id), "invalid or duplicate update target {id}");
-        let item = dict([("title", text(title, "title")?), ("sort_name", text(sort, "sort name")?)]);
-        operations.push(dict([
-            ("operation", "update_track".into()),
-            ("pid", (*id as i64).into()),
-            ("item", item),
-        ]));
+        operations.push(update_projection_operation(*id, track)?);
     }
     for track in inserts {
         ensure!(seen.insert(track.track_pid), "duplicate insert target {}", track.track_pid);
@@ -328,20 +323,28 @@ pub fn first_session(database_pid: u64, playlist_pid: u64, device_name: &str, ti
     envelope(identity, timestamp, vec![db_update(identity), playlist])
 }
 
-pub fn update_title(identity: CatalogIdentity, sync_id: u64, title: &str, sort_name: &str, timestamp: SystemTime) -> Result<Vec<u8>> {
+fn update_projection_operation(sync_id: u64, track: &TrackWire<'_>) -> Result<Value> {
     ensure!(sync_id != 0, "invalid update target");
-    let item = dict([("title", text(title, "title")?), ("sort_name", text(sort_name, "sort name")?)]);
+    let insert = insert_operation(track)?;
+    let fields = insert.into_dictionary().context("insert operation is not a dictionary")?;
+    let item = fields.get("item").cloned().context("insert operation has no item")?;
+    Ok(dict([
+        ("operation", "update_track".into()),
+        ("pid", (sync_id as i64).into()),
+        ("item", item),
+    ]))
+}
+
+pub fn update_projection(
+    identity: CatalogIdentity,
+    sync_id: u64,
+    track: &TrackWire<'_>,
+    timestamp: SystemTime,
+) -> Result<Vec<u8>> {
     envelope(
         identity,
         timestamp,
-        vec![
-            db_update(identity),
-            dict([
-                ("operation", "update_track".into()),
-                ("pid", (sync_id as i64).into()),
-                ("item", item),
-            ]),
-        ],
+        vec![db_update(identity), update_projection_operation(sync_id, track)?],
     )
 }
 
@@ -409,6 +412,23 @@ mod tests {
             format: WireFormat::MP3, gapless: None, artwork_checksum: 0, artwork_cache_id: None,
             file_size: 1_920_000,
         }
+    }
+
+    #[test]
+    fn projection_repair_updates_the_whole_item_without_resetting_stats() {
+        let bytes = update_projection(identity(), 77, &track(), timestamp_from_secs(1)).unwrap();
+        let root = plist::Value::from_reader(std::io::Cursor::new(&bytes)).unwrap();
+        let operations = root.as_dictionary().unwrap()["operations"].as_array().unwrap();
+        assert_eq!(operations.len(), 2);
+        let update = operations[1].as_dictionary().unwrap();
+        assert_eq!(update["operation"].as_string(), Some("update_track"));
+        assert_eq!(update["pid"].as_signed_integer(), Some(77));
+        let item = update["item"].as_dictionary().unwrap();
+        for key in ["title", "artist", "album", "sort_name", "sort_artist", "sort_album", "genre", "artwork_checksum"] {
+            assert!(item.contains_key(key), "repair dropped {key}");
+        }
+        assert!(!update.contains_key("item_stats"));
+        assert!(!update.contains_key("avformat_info"));
     }
 
     #[test]

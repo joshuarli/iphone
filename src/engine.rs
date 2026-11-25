@@ -269,7 +269,7 @@ fn hash_unbound_phone_audio(
 fn build_operation(identity: CatalogIdentity, timestamp: SystemTime, plan: &Plan, scan: &SourceSnapshot) -> Result<Vec<u8>> {
     let files: BTreeMap<&str, &SourceFile> = scan.files.iter().map(|f| (f.relative_path.as_str(), f)).collect();
     let mut deletes = Vec::new();
-    let mut repairs = Vec::new();
+    let mut repairs: Vec<(u64, crate::atc::metadata::TrackWire<'_>)> = Vec::new();
     let mut inserts = Vec::new();
     for action in &plan.actions {
         match action {
@@ -280,9 +280,10 @@ fn build_operation(identity: CatalogIdentity, timestamp: SystemTime, plan: &Plan
                 inserts.push(plan::wire_for(file, *sync_id, *album_pid, *artist_pid,
                     Some(file.artwork_checksum), Some(artwork_cache_id(file))));
             }
-            Action::MetadataRepair { relative, sync_id } => {
+            Action::MetadataRepair { relative, sync_id, album_pid, artist_pid } => {
                 let file = files[relative.as_str()];
-                repairs.push((*sync_id, file.title.as_str(), file.sort_title.as_str()));
+                repairs.push((*sync_id, plan::wire_for(file, *sync_id, *album_pid, *artist_pid,
+                    Some(file.artwork_checksum), Some(artwork_cache_id(file)))));
             }
             Action::Insert { relative, sync_id, album_pid, artist_pid, .. } => {
                 let file = files[relative.as_str()];
@@ -461,15 +462,31 @@ fn update_bindings(state: &mut DeviceState, scan: &SourceSnapshot, plan: &Plan) 
                     state.files.insert(relative.clone(), cached);
                 }
             }
-            Action::MetadataRepair { relative, sync_id } => {
-                if let Some(cached) = state.files.get_mut(relative) {
+            Action::MetadataRepair { relative, sync_id, .. } => {
+                if let Some(file) = scan.files.iter().find(|f| &f.relative_path == relative) {
+                    let mut cached = file.to_cached();
                     cached.sync_id = Some(*sync_id);
+                    cached.permanent_path = state.files.get(relative).and_then(|entry| entry.permanent_path.clone());
+                    cached.installed_digest = Some(file.digest.clone());
+                    state.files.insert(relative.clone(), cached);
                 }
             }
             Action::Remove { sync_id, .. } => {
                 state.files.retain(|_, cached| cached.sync_id != Some(*sync_id));
             }
-            Action::Keep { .. } => {}
+            Action::Keep { relative, sync_id } => {
+                let permanent = state.files.values()
+                    .find(|cached| cached.sync_id == Some(*sync_id))
+                    .and_then(|cached| cached.permanent_path.clone());
+                state.files.retain(|path, cached| path == relative || cached.sync_id != Some(*sync_id));
+                if let Some(file) = scan.files.iter().find(|f| &f.relative_path == relative) {
+                    let mut cached = file.to_cached();
+                    cached.sync_id = Some(*sync_id);
+                    cached.permanent_path = permanent;
+                    cached.installed_digest = Some(file.digest.clone());
+                    state.files.insert(relative.clone(), cached);
+                }
+            }
         }
     }
 }
@@ -895,6 +912,7 @@ mod tests {
         phone_track.disc_number = file.disc.unwrap_or(0);
         phone_track.disc_count = file.disc_total.unwrap_or(0);
         phone_track.file_size = file.file_size;
+        phone_track.duration_ms = file.duration_ms;
         let snapshot = plan::tests::sample_snapshot(vec![phone_track]);
         let mut digests = BTreeMap::new();
         digests.insert(65540u64, scan.files[0].digest.clone());

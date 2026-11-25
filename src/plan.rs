@@ -19,7 +19,7 @@ pub enum Action {
     Insert { relative: String, sync_id: u64, album_pid: u64, artist_pid: u64, path: String },
     Replace { relative: String, old_sync_id: u64, sync_id: u64, album_pid: u64, artist_pid: u64, path: String },
     Remove { sync_id: u64, path: String },
-    MetadataRepair { relative: String, sync_id: u64 },
+    MetadataRepair { relative: String, sync_id: u64, album_pid: u64, artist_pid: u64 },
 }
 
 #[derive(Clone, Debug, Default)]
@@ -116,6 +116,10 @@ fn normal(value: &str) -> String {
     value.trim().to_lowercase()
 }
 
+fn audio_facts_match(source: &SourceFile, track: &Track) -> bool {
+    source.file_size == track.file_size && source.duration_ms.abs_diff(track.duration_ms) <= 2
+}
+
 fn metadata_matches(source: &SourceFile, track: &Track) -> bool {
     let same_text = |a: &str, b: &str| normal(a) == normal(b);
     same_text(&source.title, &track.title)
@@ -169,6 +173,11 @@ pub fn build(
     for file in &source.files {
         digest_occurrences.entry(&file.digest).or_default().push(file);
     }
+    let source_paths: BTreeSet<&str> = source.files.iter().map(|file| file.relative_path.as_str()).collect();
+    let rename_by_digest: BTreeMap<&str, u64> = device_state.files.iter()
+        .filter(|(path, _)| !source_paths.contains(path.as_str()))
+        .filter_map(|(_, cached)| Some((cached.installed_digest.as_deref()?, cached.sync_id?)))
+        .collect();
 
     for file in &source.files {
         let cached = device_state.files.get(&file.relative_path);
@@ -177,19 +186,20 @@ pub fn build(
             .and_then(|id| track_by_id.get(&id).copied());
         if let Some(track) = bound {
             used_tracks.insert(track.sync_id);
-            if cached.is_some_and(|c| c.installed_digest.as_deref() == Some(file.digest.as_str()))
-                && metadata_matches(file, track)
-            {
+            let same_bytes = cached.is_some_and(|c| c.installed_digest.as_deref() == Some(file.digest.as_str()));
+            if same_bytes && metadata_matches(file, track) && audio_facts_match(file, track) {
                 actions.push(Action::Keep { relative: file.relative_path.clone(), sync_id: track.sync_id });
                 counts.unchanged += 1;
                 continue;
             }
-            if cached.is_some_and(|c| c.installed_digest.as_deref() == Some(file.digest.as_str())) {
-                actions.push(Action::MetadataRepair { relative: file.relative_path.clone(), sync_id: track.sync_id });
+            if same_bytes && audio_facts_match(file, track) {
+                let (album_pid, artist_pid) = allocate_group_ids(file, &mut album_ids, &mut artist_ids, &mut ids);
+                actions.push(Action::MetadataRepair {
+                    relative: file.relative_path.clone(), sync_id: track.sync_id, album_pid, artist_pid,
+                });
                 counts.metadata_repaired += 1;
                 continue;
             }
-            used_tracks.insert(track.sync_id);
             let (album_pid, artist_pid) = allocate_group_ids(file, &mut album_ids, &mut artist_ids, &mut ids);
             let sync_id = ids.allocate();
             let path = paths.allocate(sync_id, file.format.extension);
@@ -203,19 +213,61 @@ pub fn build(
             continue;
         }
 
-        // Cold reconciliation: adopt a phone track of identical bytes once.
         let mut adopted = false;
-        if let Some(hash) = device_digests.iter().find(|(id, digest)| {
+        if digest_occurrences.get(file.digest.as_str()).is_some_and(|files| files.len() == 1)
+            && let Some(sync_id) = rename_by_digest.get(file.digest.as_str()).copied()
+            && !used_tracks.contains(&sync_id)
+            && let Some(track) = track_by_id.get(&sync_id).copied()
+        {
+            used_tracks.insert(sync_id);
+            if metadata_matches(file, track) && audio_facts_match(file, track) {
+                actions.push(Action::Keep { relative: file.relative_path.clone(), sync_id });
+                counts.unchanged += 1;
+            } else if audio_facts_match(file, track) {
+                let (album_pid, artist_pid) = allocate_group_ids(file, &mut album_ids, &mut artist_ids, &mut ids);
+                actions.push(Action::MetadataRepair {
+                    relative: file.relative_path.clone(), sync_id, album_pid, artist_pid,
+                });
+                counts.metadata_repaired += 1;
+            } else {
+                let (album_pid, artist_pid) = allocate_group_ids(file, &mut album_ids, &mut artist_ids, &mut ids);
+                let new_id = ids.allocate();
+                let path = paths.allocate(new_id, file.format.extension);
+                actions.push(Action::Replace {
+                    relative: file.relative_path.clone(), old_sync_id: sync_id,
+                    sync_id: new_id, album_pid, artist_pid, path,
+                });
+                counts.replaced += 1;
+                counts.replaced_bytes += file.file_size;
+            }
+            adopted = true;
+        }
+
+        // Cold reconciliation: adopt a phone track of identical bytes once.
+        if !adopted && let Some(hash) = device_digests.iter().find(|(id, digest)| {
             !used_tracks.contains(id) && digest.as_str() == file.digest.as_str()
         }) {
             if let Some(track) = track_by_id.get(hash.0).copied() {
                 used_tracks.insert(track.sync_id);
-                if metadata_matches(file, track) {
+                if metadata_matches(file, track) && audio_facts_match(file, track) {
                     actions.push(Action::Keep { relative: file.relative_path.clone(), sync_id: track.sync_id });
                     counts.unchanged += 1;
-                } else {
-                    actions.push(Action::MetadataRepair { relative: file.relative_path.clone(), sync_id: track.sync_id });
+                } else if audio_facts_match(file, track) {
+                    let (album_pid, artist_pid) = allocate_group_ids(file, &mut album_ids, &mut artist_ids, &mut ids);
+                    actions.push(Action::MetadataRepair {
+                        relative: file.relative_path.clone(), sync_id: track.sync_id, album_pid, artist_pid,
+                    });
                     counts.metadata_repaired += 1;
+                } else {
+                    let (album_pid, artist_pid) = allocate_group_ids(file, &mut album_ids, &mut artist_ids, &mut ids);
+                    let sync_id = ids.allocate();
+                    let path = paths.allocate(sync_id, file.format.extension);
+                    actions.push(Action::Replace {
+                        relative: file.relative_path.clone(), old_sync_id: track.sync_id,
+                        sync_id, album_pid, artist_pid, path,
+                    });
+                    counts.replaced += 1;
+                    counts.replaced_bytes += file.file_size;
                 }
                 adopted = true;
             }
@@ -223,7 +275,6 @@ pub fn build(
         if adopted {
             continue;
         }
-        let _ = digest_occurrences.entry(&file.digest).or_default();
 
         let (album_pid, artist_pid) = allocate_group_ids(file, &mut album_ids, &mut artist_ids, &mut ids);
         let sync_id = ids.allocate();
@@ -413,6 +464,60 @@ pub(crate) mod tests {
         assert_eq!(plan.counts.added, 1);
         assert_eq!(plan.counts.removed, 0);
         assert!(plan.actions.iter().any(|a| matches!(a, Action::Replace { old_sync_id: 20, .. })));
+    }
+
+    #[test]
+    fn warm_cache_rename_adopts_the_same_phone_track() {
+        let source = scan(vec![file("new.mp3", "aaa")]);
+        let mut cached_entry = source.files[0].to_cached();
+        cached_entry.relative_path = "old.mp3".into();
+        cached_entry.sync_id = Some(20);
+        cached_entry.installed_digest = Some("aaa".into());
+        let mut cached = BTreeMap::new();
+        cached.insert("old.mp3".into(), cached_entry);
+        let plan = build(&source, &snapshot(vec![track(20, 21, 22)]), &state(cached), &BTreeMap::new(), false).unwrap();
+        assert!(plan.actions.iter().any(|action| matches!(action, Action::Keep { relative, sync_id: 20 } if relative == "new.mp3")));
+        assert!(!plan.actions.iter().any(|action| matches!(action, Action::Insert { .. } | Action::Remove { .. })));
+    }
+
+    #[test]
+    fn duplicate_source_content_does_not_share_one_phone_track() {
+        let source = scan(vec![file("a.mp3", "aaa"), file("b.mp3", "aaa")]);
+        let mut cached_entry = source.files[0].to_cached();
+        cached_entry.relative_path = "old.mp3".into();
+        cached_entry.sync_id = Some(20);
+        cached_entry.installed_digest = Some("aaa".into());
+        let mut cached = BTreeMap::new();
+        cached.insert("old.mp3".into(), cached_entry);
+        let plan = build(&source, &snapshot(vec![track(20, 21, 22)]), &state(cached), &BTreeMap::new(), false).unwrap();
+        assert_eq!(plan.counts.added, 2, "ambiguous duplicate content is not silently collapsed");
+        assert_eq!(plan.counts.unchanged, 0);
+        assert_eq!(plan.counts.removed, 1);
+    }
+
+    #[test]
+    fn same_bytes_repair_the_projection_or_replace_changed_audio_facts() {
+        let mut source_file = file("a.mp3", "aaa");
+        source_file.artist = "Changed artist".into();
+        let source = scan(vec![source_file]);
+        let mut cached = BTreeMap::new();
+        let mut entry = source.files[0].to_cached();
+        entry.sync_id = Some(20);
+        entry.installed_digest = Some("aaa".into());
+        cached.insert("a.mp3".into(), entry);
+        let plan = build(&source, &snapshot(vec![track(20, 21, 22)]), &state(cached), &BTreeMap::new(), false).unwrap();
+        assert!(plan.actions.iter().any(|action| matches!(action, Action::MetadataRepair { sync_id: 20, .. })));
+
+        let mut source_file = file("a.mp3", "aaa");
+        source_file.duration_ms = 9000;
+        let source = scan(vec![source_file]);
+        let mut cached = BTreeMap::new();
+        let mut entry = source.files[0].to_cached();
+        entry.sync_id = Some(20);
+        entry.installed_digest = Some("aaa".into());
+        cached.insert("a.mp3".into(), entry);
+        let plan = build(&source, &snapshot(vec![track(20, 21, 22)]), &state(cached), &BTreeMap::new(), false).unwrap();
+        assert!(plan.actions.iter().any(|action| matches!(action, Action::Replace { old_sync_id: 20, .. })));
     }
 
     #[test]
