@@ -19,15 +19,6 @@ Next: 7
 - **Fix with:** reference-parity
 - **Effort:** M
 
-### IMS-4 · P2 · Audio and artwork size limits are enforced after metadata mutation
-
-- **Area:** preflight
-- **Where:** src/source.rs:19; src/source.rs:230; src/engine.rs:25-26; src/engine.rs:423; src/engine.rs:445-447
-- **Problem:** Preflight accepts supported audio up to 512 MiB, while the upload refuses assets over 64 MiB after the metadata session has been staged and committed. Embedded artwork has no preflight output-size check before the 8 MiB AFC write limit. A probe scan accepted a 65 MiB MP3 produced from the licensed fixture, so a reachable file can enter the interrupted recovery path for an error the tool could have rejected before mutation.
-- **Recommendation:** Move the same final audio and artwork byte limits into source preflight, reject path-specific oversized inputs before any device mutation, and keep the upload-time checks as defense in depth.
-- **Fix with:** isolate-effects
-- **Effort:** S
-
 ### IMS-5 · P3 · Embedded PNG dimensions can force an unbounded output allocation
 
 - **Area:** untrusted input

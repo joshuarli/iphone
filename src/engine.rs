@@ -22,8 +22,8 @@ use crate::{
 
 const AFC_TIMEOUT: Duration = Duration::from_secs(60);
 const ATC_TIMEOUT: Duration = Duration::from_secs(45);
-const MAX_AUDIO: usize = 64 * 1024 * 1024;
-const MAX_ARTWORK: usize = 8 * 1024 * 1024;
+const MAX_AUDIO: usize = source::MAX_AUDIO_BYTES as usize;
+const MAX_ARTWORK: usize = source::MAX_ARTWORK_BYTES;
 const MAX_OPS_PER_SESSION: usize = 400;
 
 #[derive(Debug)]

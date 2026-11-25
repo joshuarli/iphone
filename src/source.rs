@@ -16,7 +16,8 @@ use sha2::{Digest, Sha256};
 
 use crate::atc::metadata::{Gapless, WireFormat};
 
-const MAX_SOURCE_BYTES: u64 = 512 * 1024 * 1024;
+pub const MAX_AUDIO_BYTES: u64 = 64 * 1024 * 1024;
+pub const MAX_ARTWORK_BYTES: usize = 8 * 1024 * 1024;
 const SUPPORTED: &[&str] = &["mp3", "m4a", "flac", "wav", "aiff", "aif"];
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -227,7 +228,7 @@ fn walk(
             *ignored += 1;
             continue;
         }
-        ensure!(metadata.len() > 0 && metadata.len() <= MAX_SOURCE_BYTES, "{} has an unsupported size", path.display());
+        ensure!(metadata.len() > 0 && metadata.len() <= MAX_AUDIO_BYTES, "{} has an unsupported size", path.display());
         let stat = StatKey::of(&metadata);
         let relative = path.strip_prefix(root)?.to_string_lossy().into_owned();
         let cached = options.cache.get(&relative);
@@ -464,6 +465,7 @@ fn extract_cover(tag: Option<&lofty::tag::Tag>, file_type: FileType) -> Result<O
     } else {
         return Ok(None);
     };
+    ensure!(bytes.len() <= MAX_ARTWORK_BYTES, "embedded artwork is too large");
     let header = if file_type == FileType::Mp4 { 17 } else { 1 };
     let checksum = (bytes.len() + header) as u32;
     let sha256 = hex(&Sha256::digest(&bytes));
@@ -577,6 +579,32 @@ mod tests {
             cold.files.len(), cold.files_hashed, warm.cache_hits);
         assert_eq!(warm.files_hashed, 0);
         assert_eq!(warm.cache_hits, cold.files.len());
+    }
+
+    #[test]
+    fn refuses_audio_past_the_upload_limit() {
+        let root = std::env::temp_dir().join(format!("imusic-sync-size-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        fs::File::create(root.join("big.mp3")).unwrap().set_len(64 * 1024 * 1024 + 1).unwrap();
+        let error = scan(&root, &BTreeMap::new(), false).unwrap_err();
+        assert!(error.to_string().contains("unsupported size"), "{error:#}");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn refuses_embedded_artwork_past_the_upload_limit() {
+        let mut tag = lofty::tag::Tag::new(lofty::tag::TagType::Id3v2);
+        let mut bytes = vec![0u8; 8 * 1024 * 1024 + 1];
+        bytes[..3].copy_from_slice(&[0xff, 0xd8, 0xff]);
+        tag.push_picture(lofty::picture::Picture::new_unchecked(
+            PictureType::CoverFront,
+            Some(lofty::picture::MimeType::Jpeg),
+            None,
+            bytes,
+        ));
+        let error = extract_cover(Some(&tag), FileType::Mpeg).unwrap_err();
+        assert!(error.to_string().contains("artwork"), "{error:#}");
     }
 
     #[test]
