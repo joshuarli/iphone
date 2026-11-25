@@ -19,12 +19,3 @@ Next: 7
 - **Fix with:** reference-parity
 - **Effort:** M
 
-### IMS-6 · P3 · A torn source-cache write becomes a fatal sync error
-
-- **Area:** durable state
-- **Where:** src/engine.rs:607-620; src/state.rs:91-113
-- **Problem:** source-cache.json is written directly with std::fs::write rather than through the atomic replacement used for state.json. A crash can leave partial JSON, and the next sync fails in load_cache even though the cache is derived state that should be rebuildable.
-- **Recommendation:** Write the cache atomically with private permissions and fsync policy matching state.json, or treat decode failure as cache loss and rebuild it; cover the torn-write case with a focused test.
-- **Fix with:** durable-state
-- **Effort:** S
-

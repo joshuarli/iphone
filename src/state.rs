@@ -90,27 +90,34 @@ impl Store {
 
     /// Atomically replace the state file with private permissions.
     pub fn commit(&self) -> Result<()> {
-        let parent = self.path.parent().context("state path has no parent")?;
-        let mut builder = fs::DirBuilder::new();
-        builder.recursive(true);
-        builder.mode(0o700);
-        builder.create(parent)?;
-        fs::set_permissions(parent, fs::Permissions::from_mode(0o700))?;
-        let temporary = self.path.with_extension("tmp");
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(&temporary)?;
-        serde_json::to_writer(&mut file, &self.state).context("encoding state")?;
-        file.write_all(b"\n")?;
-        file.flush()?;
-        file.sync_all()?;
-        drop(file);
-        fs::rename(&temporary, &self.path).context("atomically replacing state file")?;
-        Ok(())
+        let mut bytes = serde_json::to_vec(&self.state).context("encoding state")?;
+        bytes.push(b'\n');
+        write_atomic(&self.path, &bytes)
     }
+}
+
+/// Atomically replace a durable file with private permissions. A crash before
+/// the rename leaves only the temporary name, never a torn final file.
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
+    let parent = path.parent().context("path has no parent")?;
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    builder.mode(0o700);
+    builder.create(parent)?;
+    fs::set_permissions(parent, fs::Permissions::from_mode(0o700))?;
+    let temporary = path.with_extension("tmp");
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&temporary)?;
+    file.write_all(bytes)?;
+    file.flush()?;
+    file.sync_all()?;
+    drop(file);
+    fs::rename(&temporary, path).context("atomically replacing file")?;
+    Ok(())
 }
 
 /// Clear a pending session when a fresh plan proves the phone already

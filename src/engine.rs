@@ -603,19 +603,16 @@ fn random_id() -> Result<u64> {
 }
 
 fn load_cache(path: &Path) -> Result<SourceCache> {
-    if !path.exists() {
-        return Ok(SourceCache::default());
-    }
-    let bytes = std::fs::read(path)?;
-    Ok(serde_json::from_slice(&bytes).context("decoding source cache")?)
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(SourceCache::default()),
+        Err(error) => return Err(error).with_context(|| format!("reading source cache from {}", path.display())),
+    };
+    Ok(serde_json::from_slice(&bytes).unwrap_or_default())
 }
 
 fn write_cache(path: &Path, cache: &SourceCache) -> Result<()> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    std::fs::write(path, serde_json::to_vec_pretty(cache)?)?;
-    Ok(())
+    crate::state::write_atomic(path, &serde_json::to_vec_pretty(cache)?)
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -1077,6 +1074,28 @@ mod tests {
         let present = plan::tests::sample_snapshot(vec![plan::tests::sample_track(65540)]);
         assert!(verify_catalogue(&present, &remove, &scan).is_err());
         assert!(verify_catalogue(&plan::tests::sample_snapshot(vec![]), &remove, &scan).is_ok());
+    }
+
+    #[test]
+    fn torn_source_cache_is_treated_as_cache_loss() {
+        let root = TempDir::new("cache");
+        let path = root.0.join("state/source-cache.json");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, b"{\"files\":{").unwrap();
+        let cache = load_cache(&path).unwrap();
+        assert!(cache.files.is_empty());
+    }
+
+    #[test]
+    fn source_cache_is_written_atomically_with_private_permissions() {
+        let root = TempDir::new("cache-write");
+        let path = root.0.join("state/source-cache.json");
+        write_cache(&path, &SourceCache::default()).unwrap();
+        assert!(!path.with_extension("tmp").exists());
+        let bytes = std::fs::read(&path).unwrap();
+        assert!(serde_json::from_slice::<SourceCache>(&bytes).is_ok());
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
     }
 
     #[test]
