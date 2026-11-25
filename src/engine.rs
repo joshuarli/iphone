@@ -24,6 +24,7 @@ const AFC_TIMEOUT: Duration = Duration::from_secs(60);
 const ATC_TIMEOUT: Duration = Duration::from_secs(45);
 const MAX_AUDIO: usize = 64 * 1024 * 1024;
 const MAX_ARTWORK: usize = 8 * 1024 * 1024;
+const MAX_OPS_PER_SESSION: usize = 400;
 
 #[derive(Debug)]
 pub struct AppError {
@@ -136,10 +137,6 @@ fn sync(source: &Path, device_udid: Option<&str>, dry_run: bool, verify: bool, a
     let mut cached = load_cache(&cache_path)?;
 
     let mut device_state = store.state.devices.get(&udid).cloned().unwrap_or_default();
-    let scan = source::scan(&source_root, &cached.files, verify)
-        .map_err(|e| AppError::new(4, e))?;
-    println!("Scanned {} source files ({} ignored, {} cache hits, {} hashed).",
-        scan.files.len(), scan.ignored_nonaudio, scan.cache_hits, scan.files_hashed);
 
     if !snapshot.out_of_scope.is_empty() {
         println!("Leaving {} out-of-scope library row(s) untouched (cloud, subscription or purchased items; the local sync protocol cannot manage them).", snapshot.out_of_scope.len());
@@ -161,82 +158,98 @@ fn sync(source: &Path, device_udid: Option<&str>, dry_run: bool, verify: bool, a
     store.bind(&udid, &source_root.to_string_lossy(), &snapshot.identity.library_id)
         .map_err(|e| AppError::new(4, e))?;
 
-    let device_digests = if verify || needs_cold_comparison(&scan, &device_state) {
-        hash_unbound_phone_audio(&mut afc, &snapshot, &device_state)
-            .map_err(|e| AppError::new(4, e))?
-    } else {
-        BTreeMap::new()
-    };
-    let plan = plan::build(&scan, &snapshot, &device_state, &device_digests, allow_empty)
-        .map_err(|e| AppError::new(4, e))?;
-    println!("Plan: {}", plan.format());
-    if dry_run {
-        println!("Dry run: no catalogue, media, staging or ownership mutations were made.");
-        return Ok(());
-    }
-    if !plan.has_mutations() {
-        if crate::state::settle_noop(&mut device_state, false) {
-            store.state.devices.insert(udid.clone(), device_state.clone());
-            store.commit().map_err(|e| AppError::new(5, e))?;
-            println!("Recovered the pending session: the phone already matches the source.");
+    let mut previous_mutations = usize::MAX;
+    loop {
+        let (_capture, snapshot) = Catalogue::capture(&mut afc, &scratch)
+            .map_err(|e| AppError::new(4, e))?;
+        let scan = source::scan(&source_root, &cached.files, verify)
+            .map_err(|e| AppError::new(4, e))?;
+        println!("Scanned {} source files ({} ignored, {} cache hits, {} hashed).",
+            scan.files.len(), scan.ignored_nonaudio, scan.cache_hits, scan.files_hashed);
+
+        let device_digests = if verify || needs_cold_comparison(&scan, &device_state) {
+            hash_unbound_phone_audio(&mut afc, &snapshot, &device_state)
+                .map_err(|e| AppError::new(4, e))?
         } else {
-            println!("Nothing to do: the phone already mirrors the source.");
+            BTreeMap::new()
+        };
+        let plan = plan::build(&scan, &snapshot, &device_state, &device_digests, allow_empty)
+            .map_err(|e| AppError::new(4, e))?;
+        println!("Plan: {}", plan.format());
+        if dry_run {
+            println!("Dry run: no catalogue, media, staging or ownership mutations were made.");
+            return Ok(());
         }
-        return Ok(());
+        if !plan.has_mutations() {
+            if crate::state::settle_noop(&mut device_state, false) {
+                store.state.devices.insert(udid.clone(), device_state.clone());
+                store.commit().map_err(|e| AppError::new(5, e))?;
+                println!("Recovered the pending session: the phone already mirrors the source.");
+            } else {
+                println!("Nothing to do: the phone already mirrors the source.");
+            }
+            return Ok(());
+        }
+
+        let mutations = plan.actions.iter().filter(|action| !matches!(action, Action::Keep { .. })).count();
+        if mutations >= previous_mutations {
+            return Err(AppError::new(5, anyhow::anyhow!("sync made no progress; refusing to replay a stalled plan")));
+        }
+        previous_mutations = mutations;
+        let chunk = plan.chunk(MAX_OPS_PER_SESSION).map_err(|e| AppError::new(5, e))?;
+
+        let identity = CatalogIdentity {
+            database_pid: snapshot.database_pid,
+            primary_container_pid: snapshot.primary_container_pid,
+            media_anchor: snapshot.media_anchor,
+        };
+        let timestamp = SystemTime::now();
+        let operation = build_operation(identity, timestamp, &chunk, &scan)
+            .map_err(|e| AppError::new(5, e))?;
+        let digest = hex(sha256(&operation));
+
+        let pending = PendingSession {
+            id: format!("{:016x}", timestamp.duration_since(UNIX_EPOCH).context("clock before epoch")?.as_nanos() as u64),
+            anchor: snapshot.media_anchor,
+            operation_sha256: digest,
+            started: true,
+            targets: pending_targets(&chunk),
+        };
+        device_state.pending = Some(pending);
+        store.state.devices.insert(udid.clone(), device_state.clone());
+        store.commit().map_err(|e| AppError::new(5, e))?;
+
+        let result = crate::device::sync_lock::with_sync_lock(&mut afc, |afc| {
+            cleanup_own_staging(afc, &device_state)?;
+            apply(
+                &mut device,
+                afc,
+                &operation,
+                identity,
+                &snapshot.identity.library_id,
+                &chunk,
+                &scan,
+                &mut device_state,
+            )?;
+            observe_convergence(afc, &scratch, &chunk, &scan)
+        });
+        match result {
+            Ok(()) => {
+                update_bindings(&mut device_state, &scan, &chunk);
+                device_state.pending = None;
+                store.state.devices.insert(udid.clone(), device_state.clone());
+                store.commit().map_err(|e| AppError::new(5, e))?;
+                cached.files = device_state.files.clone();
+                write_cache(&cache_path, &cached)?;
+                println!("Applied {} of {} planned changes.", chunk.actions.len(), plan.actions.len());
+            }
+            Err(error) => {
+                store.state.devices.insert(udid.clone(), device_state.clone());
+                let _ = store.commit();
+                return Err(AppError::new(5, error));
+            }
+        }
     }
-
-    let identity = CatalogIdentity {
-        database_pid: snapshot.database_pid,
-        primary_container_pid: snapshot.primary_container_pid,
-        media_anchor: snapshot.media_anchor,
-    };
-    let timestamp = SystemTime::now();
-    let operation = build_operation(identity, timestamp, &plan, &scan)
-        .map_err(|e| AppError::new(5, e))?;
-    let digest = hex(sha256(&operation));
-
-    let pending = PendingSession {
-        id: format!("{:016x}", timestamp.duration_since(UNIX_EPOCH).context("clock before epoch")?.as_nanos() as u64),
-        anchor: snapshot.media_anchor,
-        operation_sha256: digest,
-        started: true,
-        targets: pending_targets(&plan),
-    };
-    device_state.pending = Some(pending);
-    store.state.devices.insert(udid.clone(), device_state.clone());
-    store.commit().map_err(|e| AppError::new(5, e))?;
-
-    let result = crate::device::sync_lock::with_sync_lock(&mut afc, |afc| {
-        cleanup_own_staging(afc, &device_state)?;
-        apply(
-            &mut device,
-            afc,
-            &operation,
-            identity,
-            &snapshot.identity.library_id,
-            &plan,
-            &scan,
-            &mut device_state,
-        )?;
-        observe_convergence(afc, &scratch, &plan, &scan)
-    });
-    match result {
-        Ok(()) => {
-            update_bindings(&mut device_state, &scan, &plan);
-            device_state.pending = None;
-            store.state.devices.insert(udid.clone(), device_state.clone());
-            store.commit().map_err(|e| AppError::new(5, e))?;
-            cached.files = device_state.files.clone();
-            write_cache(&cache_path, &cached)?;
-            println!("Sync complete. Next unchanged run should transfer zero bytes.");
-        }
-        Err(error) => {
-            store.state.devices.insert(udid.clone(), device_state.clone());
-            let _ = store.commit();
-            return Err(AppError::new(5, error));
-        }
-    }
-    Ok(())
 }
 
 fn should_initialize(dry_run: bool, uninitialized: bool) -> bool {

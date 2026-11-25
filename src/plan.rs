@@ -45,6 +45,48 @@ impl Plan {
         self.actions.iter().any(|action| !matches!(action, Action::Keep { .. }))
     }
 
+    /// Take one bounded batch. Additions and replacements go before removals so
+    /// an interrupted multi-session sync never deletes content it has not
+    /// reinstalled yet. One slot is reserved for `update_db_info`.
+    pub fn chunk(&self, max_ops: usize) -> Result<Plan> {
+        ensure!(max_ops > 1, "operation budget is too small for a metadata session");
+        let mut ordered: Vec<&Action> = self.actions.iter()
+            .filter(|action| !matches!(action, Action::Keep { .. }))
+            .collect();
+        ordered.sort_by_key(|action| match action {
+            Action::Insert { .. } | Action::Replace { .. } => 0,
+            Action::MetadataRepair { .. } => 1,
+            Action::Remove { .. } => 2,
+            Action::Keep { .. } => 3,
+        });
+        let mut remaining = max_ops - 1;
+        let mut actions = Vec::new();
+        for action in ordered {
+            let cost = match action {
+                Action::Replace { .. } => 2,
+                Action::Insert { .. } | Action::MetadataRepair { .. } | Action::Remove { .. } => 1,
+                Action::Keep { .. } => 0,
+            };
+            if cost > remaining {
+                continue;
+            }
+            remaining -= cost;
+            actions.push(action.clone());
+        }
+        ensure!(!actions.is_empty(), "no operation fits in the batch budget");
+        let mut counts = Counts::default();
+        for action in &actions {
+            match action {
+                Action::Insert { .. } => counts.added += 1,
+                Action::Replace { .. } => counts.replaced += 1,
+                Action::Remove { .. } => counts.removed += 1,
+                Action::MetadataRepair { .. } => counts.metadata_repaired += 1,
+                Action::Keep { .. } => counts.unchanged += 1,
+            }
+        }
+        Ok(Plan { actions, counts })
+    }
+
     pub fn format(&self) -> String {
         format!(
             "add {} ({} bytes), replace {} ({} bytes), remove {} ({} bytes), metadata repair {}, unchanged {}",
@@ -518,6 +560,23 @@ pub(crate) mod tests {
         cached.insert("a.mp3".into(), entry);
         let plan = build(&source, &snapshot(vec![track(20, 21, 22)]), &state(cached), &BTreeMap::new(), false).unwrap();
         assert!(plan.actions.iter().any(|action| matches!(action, Action::Replace { old_sync_id: 20, .. })));
+    }
+
+    #[test]
+    fn chunk_prefers_installs_over_removals_and_respects_the_budget() {
+        let actions = vec![
+            Action::Remove { sync_id: 90, path: String::new() },
+            Action::Insert { relative: "a.mp3".into(), sync_id: 10, album_pid: 11, artist_pid: 12, path: "a".into() },
+            Action::Replace { relative: "b.mp3".into(), old_sync_id: 91, sync_id: 20, album_pid: 21, artist_pid: 22, path: "b".into() },
+            Action::Insert { relative: "c.mp3".into(), sync_id: 30, album_pid: 31, artist_pid: 32, path: "c".into() },
+        ];
+        let plan = Plan { actions, counts: Counts::default() };
+        let first = plan.chunk(4).unwrap();
+        assert!(matches!(first.actions[0], Action::Insert { .. }));
+        assert_eq!(first.actions.len(), 2, "an insert plus a replace fill three operation slots");
+        assert!(!first.actions.iter().any(|action| matches!(action, Action::Remove { .. })));
+        assert_eq!(plan.chunk(2).unwrap().actions.len(), 1, "one slot fits exactly one insert");
+        assert!(plan.chunk(1).is_err(), "a session needs a slot for update_db_info");
     }
 
     #[test]
