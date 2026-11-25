@@ -13,7 +13,7 @@ use crate::{
         self,
         metadata::{self, CatalogIdentity},
     },
-    catalogue::Catalogue,
+    catalogue::{Catalogue, Snapshot, Track},
     device::{ConnectedDevice, lockdown::Lockdown, usbmuxd::Usbmuxd},
     plan::{self, Action, Plan},
     source::{self, CachedFile, SourceFile, SourceSnapshot},
@@ -217,7 +217,8 @@ fn sync(source: &Path, device_udid: Option<&str>, dry_run: bool, verify: bool, a
             &plan,
             &scan,
             &mut device_state,
-        )
+        )?;
+        observe_convergence(afc, &scratch, &plan, &scan)
     });
     match result {
         Ok(()) => {
@@ -489,6 +490,64 @@ fn update_bindings(state: &mut DeviceState, scan: &SourceSnapshot, plan: &Plan) 
             }
         }
     }
+}
+
+fn observe_convergence(
+    afc: &mut crate::device::afc::Afc,
+    scratch: &Path,
+    plan: &Plan,
+    scan: &SourceSnapshot,
+) -> Result<()> {
+    let mut last = None;
+    for attempt in 0..3 {
+        if attempt > 0 {
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        let (_capture, observed) = Catalogue::capture(afc, scratch)?;
+        match verify_catalogue(&observed, plan, scan).and_then(|()| verify_assets(afc, plan, scan)) {
+            Ok(()) => return Ok(()),
+            Err(error) => last = Some(error),
+        }
+    }
+    Err(last.context("convergence observation failed")?)
+}
+
+fn verify_catalogue(observed: &Snapshot, plan: &Plan, scan: &SourceSnapshot) -> Result<()> {
+    let tracks: BTreeMap<u64, &Track> = observed.tracks.iter().map(|track| (track.sync_id, track)).collect();
+    let files: BTreeMap<&str, &SourceFile> = scan.files.iter().map(|file| (file.relative_path.as_str(), file)).collect();
+    for action in &plan.actions {
+        match action {
+            Action::Insert { relative, sync_id, path, .. }
+            | Action::Replace { relative, sync_id, path, .. } => {
+                let track = tracks.get(sync_id).with_context(|| format!("inserted track {sync_id} is absent from the observed catalogue"))?;
+                ensure!(track.path == *path, "inserted track {sync_id} has an unexpected installed path");
+                let file = files[relative.as_str()];
+                ensure!(track.file_size == file.file_size, "inserted track {sync_id} has an unexpected size");
+            }
+            Action::MetadataRepair { relative, sync_id, .. } => {
+                let track = tracks.get(sync_id).with_context(|| format!("repaired track {sync_id} is absent from the observed catalogue"))?;
+                let file = files[relative.as_str()];
+                ensure!(plan::metadata_matches(file, track), "track {sync_id} metadata did not converge");
+            }
+            Action::Remove { sync_id, .. } => {
+                ensure!(!tracks.contains_key(sync_id), "deleted track {sync_id} is still present in the observed catalogue");
+            }
+            Action::Keep { .. } => {}
+        }
+    }
+    Ok(())
+}
+
+fn verify_assets(afc: &mut crate::device::afc::Afc, plan: &Plan, scan: &SourceSnapshot) -> Result<()> {
+    let files: BTreeMap<&str, &SourceFile> = scan.files.iter().map(|file| (file.relative_path.as_str(), file)).collect();
+    for action in &plan.actions {
+        if let Action::Insert { relative, path, .. } | Action::Replace { relative, path, .. } = action {
+            let installed = afc.file_size(path).with_context(|| format!("installed asset {path} is unreadable"))?;
+            let file = files[relative.as_str()];
+            ensure!(installed == file.file_size, "installed asset {path} has {installed} bytes, expected {}", file.file_size);
+        }
+    }
+    Ok(())
 }
 
 fn initialize(device: &mut ConnectedDevice, afc: &mut crate::device::afc::Afc, state_dir: &Path) -> Result<()> {
@@ -831,6 +890,28 @@ mod tests {
         (root, scan, plan, state)
     }
 
+    fn committed_track(file: &SourceFile, sync_id: u64, path: String) -> Track {
+        let mut track = plan::tests::sample_track(sync_id);
+        track.path = path;
+        track.title = file.title.clone();
+        track.artist = file.artist.clone();
+        track.album = file.album.clone();
+        track.album_artist = file.album_artist.clone();
+        track.sort_title = file.sort_title.clone();
+        track.sort_artist = file.sort_artist.clone();
+        track.sort_album = file.sort_album.clone();
+        track.genre = file.genre.clone();
+        track.composer = file.composer.clone();
+        track.year = file.year.unwrap_or(0);
+        track.track_number = file.track.unwrap_or(0);
+        track.track_count = file.track_total.unwrap_or(0);
+        track.disc_number = file.disc.unwrap_or(0);
+        track.disc_count = file.disc_total.unwrap_or(0);
+        track.duration_ms = file.duration_ms;
+        track.file_size = file.file_size;
+        track
+    }
+
     fn run_attempt(
         after: AfterMetadata,
         fail_open: Option<&str>,
@@ -892,28 +973,11 @@ mod tests {
         // second signed request.
         let (_root, scan, plan, mut state) = scenario();
         let file = &scan.files[0];
-        let mut phone_track = plan::tests::sample_track(65540);
-        phone_track.path = match &plan.actions[0] {
+        let path = match &plan.actions[0] {
             Action::Insert { path, .. } => path.clone(),
             _ => unreachable!(),
         };
-        phone_track.title = file.title.clone();
-        phone_track.artist = file.artist.clone();
-        phone_track.album = file.album.clone();
-        phone_track.album_artist = file.album_artist.clone();
-        phone_track.sort_title = file.sort_title.clone();
-        phone_track.sort_artist = file.sort_artist.clone();
-        phone_track.sort_album = file.sort_album.clone();
-        phone_track.genre = file.genre.clone();
-        phone_track.composer = file.composer.clone();
-        phone_track.year = file.year.unwrap_or(0);
-        phone_track.track_number = file.track.unwrap_or(0);
-        phone_track.track_count = file.track_total.unwrap_or(0);
-        phone_track.disc_number = file.disc.unwrap_or(0);
-        phone_track.disc_count = file.disc_total.unwrap_or(0);
-        phone_track.file_size = file.file_size;
-        phone_track.duration_ms = file.duration_ms;
-        let snapshot = plan::tests::sample_snapshot(vec![phone_track]);
+        let snapshot = plan::tests::sample_snapshot(vec![committed_track(file, 65540, path)]);
         let mut digests = BTreeMap::new();
         digests.insert(65540u64, scan.files[0].digest.clone());
         let reconciled = plan::build(&scan, &snapshot, &state, &digests, false).unwrap();
@@ -922,6 +986,36 @@ mod tests {
         assert!(crate::state::settle_noop(&mut state, reconciled.has_mutations()));
         assert!(state.pending.is_none());
         assert!(!crate::state::settle_noop(&mut state, false));
+    }
+
+    #[test]
+    fn convergence_requires_committed_catalogue_rows() {
+        let (_root, scan, plan, _state) = scenario();
+        let file = &scan.files[0];
+        let path = match &plan.actions[0] {
+            Action::Insert { path, .. } => path.clone(),
+            _ => unreachable!(),
+        };
+        let committed = plan::tests::sample_snapshot(vec![committed_track(file, 65540, path)]);
+        assert!(verify_catalogue(&committed, &plan, &scan).is_ok());
+        assert!(verify_catalogue(&plan::tests::sample_snapshot(vec![]), &plan, &scan).is_err());
+
+        let mut stale = plan::tests::sample_snapshot(vec![plan::tests::sample_track(65540)]);
+        stale.tracks[0].path.clear();
+        assert!(verify_catalogue(&stale, &plan, &scan).is_err(), "a wrong installed path must fail observation");
+    }
+
+    #[test]
+    fn convergence_requires_deleted_rows_to_disappear() {
+        let (_root, scan, _plan, _state) = scenario();
+        let mut remove = Plan {
+            actions: vec![Action::Remove { sync_id: 65540, path: String::new() }],
+            counts: Counts::default(),
+        };
+        remove.counts.removed = 1;
+        let present = plan::tests::sample_snapshot(vec![plan::tests::sample_track(65540)]);
+        assert!(verify_catalogue(&present, &remove, &scan).is_err());
+        assert!(verify_catalogue(&plan::tests::sample_snapshot(vec![]), &remove, &scan).is_ok());
     }
 
     #[test]

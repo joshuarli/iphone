@@ -128,6 +128,11 @@ impl Afc {
         Ok(parse_kv(&response.header_payload))
     }
 
+    pub fn file_size(&mut self, path: &str) -> Result<u64> {
+        let info = self.stat(path)?;
+        Ok(parse_size(&info)? as u64)
+    }
+
     pub fn exists(&mut self, path: &str) -> Result<bool> {
         match self.stat(path) {
             Ok(_) => Ok(true),

@@ -120,7 +120,7 @@ fn audio_facts_match(source: &SourceFile, track: &Track) -> bool {
     source.file_size == track.file_size && source.duration_ms.abs_diff(track.duration_ms) <= 2
 }
 
-fn metadata_matches(source: &SourceFile, track: &Track) -> bool {
+pub(crate) fn metadata_matches(source: &SourceFile, track: &Track) -> bool {
     let same_text = |a: &str, b: &str| normal(a) == normal(b);
     same_text(&source.title, &track.title)
         && same_text(&source.artist, &track.artist)
