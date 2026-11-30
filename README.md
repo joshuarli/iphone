@@ -6,6 +6,8 @@ Local USB or Wi-Fi workflows for one paired iPhone:
   folder is authoritative; absent tracks are removed from the phone.
 - `sync photos pull` copies accessible DCIM media into a local archive. The
   phone is read-only; existing archive files are never pruned.
+- `settings list` and `settings get` report declared settings and what the
+  attached phone actually reports: a missing getter is not a value.
 
 USB needs the phone unlocked and trusted. Wi-Fi needs Wi-Fi sync already enabled
 in Finder and the phone on the same network; this tool does not automate Finder.
@@ -22,6 +24,8 @@ supported. Build from source with `cargo build --release`; see
 ```sh
 iphone device
 iphone device list
+iphone settings list --json
+iphone -d <UDID> settings get device-name
 iphone -d <UDID> sync music "$HOME/Music" --dry-run
 iphone -d <UDID> sync music "$HOME/Music"
 iphone -d <UDID> sync music "$HOME/Music" --verify
@@ -33,10 +37,13 @@ iphone -d <UDID> sync photos pull "$HOME/Pictures/Archive" --verify
 ```
 
 `device` reports identity, transport and pairing state. `device list`
-enumerates attached phones over USB and Wi-Fi. Every command acts on one phone.
-`-d`/`--device` selects it by UDID before or after a subcommand; without it, one
-attached phone is used and zero or several is an error. When a USB and a Wi-Fi
-phone are both attached, use `-d` to choose.
+enumerates attached phones over USB and Wi-Fi. `settings list` prints a
+capability record with `implemented`, `available-on-this-phone`, `readable`,
+`writable`, `verified` and the observed value; `settings get` reads one declared
+key. Every command acts on one phone. `-d`/`--device` selects it by UDID before
+or after a subcommand; without it, one attached phone is used and zero or
+several is an error. When a USB and a Wi-Fi phone are both attached, use `-d`
+to choose.
 
 `sync photos` without `pull` is unsupported. `push` is reserved for the later
 Mac → iPhone stage and is not implemented.

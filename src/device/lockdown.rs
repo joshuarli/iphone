@@ -38,27 +38,73 @@ impl Lockdown {
         write_all(self.stream()?, &frame)
     }
 
-    fn receive(&mut self) -> Result<Dictionary> {
+    fn receive_raw(&mut self) -> Result<Dictionary> {
         let mut header = [0u8; 4];
         self.stream()?.read_exact(&mut header).context("reading lockdown length")?;
         let length = u32::from_be_bytes(header) as usize;
         let body = read_exact_bounded(self.stream()?, length, 16 * 1024 * 1024)?;
         let value: Value = plist::Value::from_reader(Cursor::new(&body))
             .context("decoding lockdown response")?;
-        let dict = value.into_dictionary().context("lockdown response is not a dictionary")?;
-        if let Some(error) = dict.get("Error") {
-            let description = dict
+        value.into_dictionary().context("lockdown response is not a dictionary")
+    }
+
+    fn error_checked(response: Dictionary) -> Result<Dictionary> {
+        if let Some(error) = response.get("Error") {
+            let description = response
                 .get("ErrorDescription")
                 .and_then(Value::as_string)
                 .unwrap_or("no description");
             bail!("lockdown error {error:?}: {description}");
         }
-        Ok(dict)
+        Ok(response)
+    }
+
+    fn receive(&mut self) -> Result<Dictionary> {
+        Self::error_checked(self.receive_raw()?)
+    }
+
+    fn request(&mut self, entries: Vec<(&str, Value)>) -> Result<Dictionary> {
+        self.send(entries)?;
+        self.receive_raw()
+    }
+
+    pub fn get_value_request(&mut self, key: &str, domain: Option<&str>) -> Result<Dictionary> {
+        let mut entries = vec![("Request", "GetValue".into()), ("Key", key.into())];
+        if let Some(domain) = domain {
+            entries.push(("Domain", domain.into()));
+        }
+        self.request(entries)
+    }
+
+    pub fn get_value_domain(&mut self, key: &str, domain: Option<&str>) -> Result<Option<Value>> {
+        let response = Self::error_checked(self.get_value_request(key, domain)?)?;
+        Ok(response.get("Value").cloned())
     }
 
     pub fn get_value(&mut self, key: &str) -> Result<Option<Value>> {
-        self.send(vec![("Request", "GetValue".into()), ("Key", key.into())])?;
-        Ok(self.receive()?.remove("Value"))
+        self.get_value_domain(key, None)
+    }
+
+    pub fn set_value_domain(&mut self, key: &str, value: Value, domain: Option<&str>) -> Result<()> {
+        let mut entries = vec![
+            ("Request", "SetValue".into()),
+            ("Key", key.into()),
+            ("Value", value),
+        ];
+        if let Some(domain) = domain {
+            entries.push(("Domain", domain.into()));
+        }
+        Self::error_checked(self.request(entries)?)?;
+        Ok(())
+    }
+
+    pub fn remove_value_domain(&mut self, key: &str, domain: Option<&str>) -> Result<()> {
+        let mut entries = vec![("Request", "RemoveValue".into()), ("Key", key.into())];
+        if let Some(domain) = domain {
+            entries.push(("Domain", domain.into()));
+        }
+        Self::error_checked(self.request(entries)?)?;
+        Ok(())
     }
 
     pub fn read_info(&mut self) -> Result<DeviceInfo> {

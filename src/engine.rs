@@ -8,7 +8,7 @@ use std::{
 use anyhow::{Context, Result, ensure};
 
 use crate::{
-    cli::{Cli, Command, DeviceAction, SyncTarget},
+    cli::{Cli, Command, DeviceAction, SettingsAction, SyncTarget},
     atc::{
         self,
         metadata::{self, CatalogIdentity},
@@ -58,6 +58,10 @@ pub fn run(cli: Cli) -> Result<(), AppError> {
         Command::Device { action } => match action {
             None => device_status(device).map_err(|e| AppError::new(3, e)),
             Some(DeviceAction::List) => devices().map_err(|e| AppError::new(3, e)),
+        },
+        Command::Settings { action } => match action {
+            SettingsAction::List { json } => settings_list(device, json),
+            SettingsAction::Get { key, json } => settings_get(device, &key, json),
         },
         Command::Sync { target } => match target {
             SyncTarget::Music { source, dry_run, verify, allow_empty } => {
@@ -109,6 +113,34 @@ fn device_status(device_udid: Option<&str>) -> Result<()> {
         Transport::Usb => "USB",
         Transport::Network(_) => "Wi-Fi",
     });
+    Ok(())
+}
+
+fn settings_list(device_udid: Option<&str>, json: bool) -> Result<(), AppError> {
+    let mut device = ConnectedDevice::discover(device_udid).map_err(|e| AppError::new(3, e))?;
+    let capabilities = crate::settings::probe_all(device.lockdown()).map_err(|e| AppError::new(3, e))?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&capabilities).map_err(|e| AppError::new(1, e))?);
+    } else {
+        print!("{}", crate::settings::render_text(&capabilities));
+    }
+    Ok(())
+}
+
+fn settings_get(device_udid: Option<&str>, key: &str, json: bool) -> Result<(), AppError> {
+    if crate::settings::definition(key).is_none() {
+        return Err(AppError::new(2, anyhow::anyhow!("unknown setting '{key}'")));
+    }
+    let mut device = ConnectedDevice::discover(device_udid).map_err(|e| AppError::new(3, e))?;
+    let value = crate::settings::read(key, device.lockdown()).map_err(|e| AppError::new(3, e))?;
+    if json {
+        println!("{}", value);
+    } else {
+        match value {
+            serde_json::Value::String(text) => println!("{text}"),
+            other => println!("{other}"),
+        }
+    }
     Ok(())
 }
 

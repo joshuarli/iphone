@@ -2,7 +2,7 @@
 
 use crate::cli::command::{self, CommandId, CommandSpec, OptionId};
 use crate::cli::error::ParseError;
-use crate::cli::{Cli, Command, DeviceAction, SyncTarget};
+use crate::cli::{Cli, Command, DeviceAction, SettingsAction, SyncTarget};
 use lexopt::{Arg, Parser};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{OsStr, OsString};
@@ -217,6 +217,24 @@ fn build_cli(root: &CommandSpec, state: &ParseState) -> Result<Cli, ParseError> 
         CommandId::DeviceList => Command::Device {
             action: Some(DeviceAction::List),
         },
+        CommandId::Settings => unreachable!("settings requires a nested command"),
+        CommandId::SettingsList => Command::Settings {
+            action: SettingsAction::List { json: state.flags.contains(&OptionId::Json) },
+        },
+        CommandId::SettingsGet => {
+            let key = utf8(
+                state.positionals.first().expect("key is required"),
+                &positional_name(leaf),
+                leaf,
+                state,
+            )?;
+            Command::Settings {
+                action: SettingsAction::Get {
+                    key,
+                    json: state.flags.contains(&OptionId::Json),
+                },
+            }
+        }
         CommandId::Sync => unreachable!("sync requires a nested command"),
         CommandId::SyncMusic => {
             let source = utf8(

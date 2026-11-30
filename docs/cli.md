@@ -5,7 +5,7 @@ and exits 0; `-h`/`--help` works at every level before required arguments are
 checked. Help and version print to stdout, usage errors to stderr with exit 2.
 
 ```text
-Mirror local music to an iPhone and pull its photos over USB or Wi-Fi
+Mirror music, pull photos and inspect settings over USB or Wi-Fi
 
 Usage: iphone [OPTIONS] <COMMAND>
 
@@ -23,6 +23,24 @@ Commands:
         Usage: iphone device list [OPTIONS]
         Example: iphone device list
     Example: iphone device
+  settings
+    Inspect settings and their observed capabilities on the selected phone.
+    Usage: iphone settings [OPTIONS] <COMMAND>
+      list
+        List declared settings with what this phone actually reports.
+        Usage: iphone settings list [OPTIONS]
+        Options:
+          --json  print the capability record as JSON
+        Example: iphone settings list --json
+      get
+        Read one declared setting from the selected phone.
+        Usage: iphone settings get [OPTIONS] <KEY>
+        Arguments:
+          <KEY>  declared setting to read (required)
+        Options:
+          --json  print the value as JSON
+        Example: iphone settings get device-name
+    Example: iphone settings list --json
   sync
     Sync a media kind with the selected phone.
     Usage: iphone sync [OPTIONS] <COMMAND>
@@ -55,6 +73,9 @@ Examples:
   iphone -d ABC123 sync music ~/Music --dry-run
   iphone device
   iphone device list
+  iphone settings list --json
+  iphone settings list --json
+  iphone settings get device-name
   iphone sync music ~/Music --dry-run
   iphone -d ABC123 sync music ~/Music --dry-run
   iphone -d ABC123 sync music ~/Music

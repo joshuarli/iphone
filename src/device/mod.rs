@@ -85,6 +85,10 @@ impl ConnectedDevice {
         &self.device.transport
     }
 
+    pub fn lockdown(&mut self) -> &mut Lockdown {
+        &mut self.lockdown
+    }
+
     fn open_service(&mut self, service: &str, timeout: Duration) -> Result<Stream> {
         let (port, requires_tls) = self.lockdown.start_service(service)?;
         let plain = self.device.connect(port)?;

@@ -3,7 +3,7 @@
 
 pub const BIN: &str = "iphone";
 
-pub const ABOUT: &str = "Mirror local music to an iPhone and pull its photos over USB or Wi-Fi";
+pub const ABOUT: &str = "Mirror music, pull photos and inspect settings over USB or Wi-Fi";
 
 pub const EXIT_CODES: &str = "\
 Exit codes:
@@ -17,6 +17,9 @@ pub enum CommandId {
     Root,
     Device,
     DeviceList,
+    Settings,
+    SettingsList,
+    SettingsGet,
     Sync,
     SyncMusic,
     SyncPhotos,
@@ -28,6 +31,7 @@ pub enum OptionId {
     Help,
     Version,
     Device,
+    Json,
     DryRun,
     Verify,
     AllowEmpty,
@@ -69,6 +73,9 @@ pub struct CommandSpec {
 const ROOT_EXAMPLES: &[&str] = &["iphone -d ABC123 sync music ~/Music --dry-run"];
 const DEVICE_EXAMPLES: &[&str] = &["iphone device"];
 const DEVICE_LIST_EXAMPLES: &[&str] = &["iphone device list"];
+const SETTINGS_EXAMPLES: &[&str] = &["iphone settings list --json"];
+const SETTINGS_LIST_EXAMPLES: &[&str] = &["iphone settings list --json"];
+const SETTINGS_GET_EXAMPLES: &[&str] = &["iphone settings get device-name"];
 const SYNC_EXAMPLES: &[&str] = &["iphone sync music ~/Music --dry-run"];
 const MUSIC_EXAMPLES: &[&str] = &[
     "iphone -d ABC123 sync music ~/Music --dry-run",
@@ -115,7 +122,7 @@ pub fn root_spec() -> CommandSpec {
         about: ABOUT,
         options: globals,
         positionals: Vec::new(),
-        subcommands: vec![device_spec(&inherited), sync_spec(&inherited)],
+        subcommands: vec![device_spec(&inherited), settings_spec(&inherited), sync_spec(&inherited)],
         examples: ROOT_EXAMPLES,
         subcommand_required: true,
     }
@@ -240,6 +247,56 @@ fn device_spec(inherited: &[OptionSpec]) -> CommandSpec {
         )],
         DEVICE_EXAMPLES,
         false,
+        inherited,
+    )
+}
+
+fn settings_spec(inherited: &[OptionSpec]) -> CommandSpec {
+    let nested = inherited_options(inherited);
+    child(
+        CommandId::Settings,
+        "settings",
+        "Inspect settings and their observed capabilities on the selected phone.",
+        Vec::new(),
+        Vec::new(),
+        vec![
+            child(
+                CommandId::SettingsList,
+                "list",
+                "List declared settings with what this phone actually reports.",
+                vec![flag(
+                    OptionId::Json,
+                    None,
+                    "json",
+                    "print the capability record as JSON",
+                    false,
+                )],
+                Vec::new(),
+                Vec::new(),
+                SETTINGS_LIST_EXAMPLES,
+                false,
+                &nested,
+            ),
+            child(
+                CommandId::SettingsGet,
+                "get",
+                "Read one declared setting from the selected phone.",
+                vec![flag(
+                    OptionId::Json,
+                    None,
+                    "json",
+                    "print the value as JSON",
+                    false,
+                )],
+                vec![positional("KEY", true, "declared setting to read")],
+                Vec::new(),
+                SETTINGS_GET_EXAMPLES,
+                false,
+                &nested,
+            ),
+        ],
+        SETTINGS_EXAMPLES,
+        true,
         inherited,
     )
 }

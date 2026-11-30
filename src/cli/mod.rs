@@ -25,12 +25,19 @@ pub struct Cli {
 #[derive(Debug)]
 pub enum Command {
     Device { action: Option<DeviceAction> },
+    Settings { action: SettingsAction },
     Sync { target: SyncTarget },
 }
 
 #[derive(Debug)]
 pub enum DeviceAction {
     List,
+}
+
+#[derive(Debug)]
+pub enum SettingsAction {
+    List { json: bool },
+    Get { key: String, json: bool },
 }
 
 #[derive(Debug)]

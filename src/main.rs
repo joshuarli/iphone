@@ -5,6 +5,7 @@ mod device;
 mod engine;
 mod photos;
 mod plan;
+mod settings;
 mod source;
 mod state;
 

@@ -1,4 +1,4 @@
-use super::{Cli, Command, DeviceAction, SyncTarget, command, execute, help, parse, version};
+use super::{Cli, Command, DeviceAction, SettingsAction, SyncTarget, command, execute, help, parse, version};
 use crate::cli::command::{BIN, CommandId, CommandSpec, OptionId, OptionSpec};
 use crate::cli::error::ParseError;
 use crate::cli::parse::Invocation;
@@ -38,7 +38,7 @@ fn top_level_help_has_complete_reference_in_a_fixed_order() {
     let root = command::root_spec();
     let text = help::render(&root, &[], false);
     assert!(text.starts_with(
-        "Mirror local music to an iPhone and pull its photos over USB or Wi-Fi\n\nUsage: iphone [OPTIONS] <COMMAND>\n\nCommon options:\n"
+        "Mirror music, pull photos and inspect settings over USB or Wi-Fi\n\nUsage: iphone [OPTIONS] <COMMAND>\n\nCommon options:\n"
     ));
     assert!(at(&text, "Common options:") < at(&text, "Commands:"));
     assert!(at(&text, "Commands:") < at(&text, "Examples:"));
@@ -46,6 +46,9 @@ fn top_level_help_has_complete_reference_in_a_fixed_order() {
     let blocks = [
         "  device\n",
         "      list\n",
+        "  settings\n",
+        "      list\n",
+        "      get\n",
         "  sync\n",
         "      music\n",
         "      photos\n",
@@ -53,11 +56,11 @@ fn top_level_help_has_complete_reference_in_a_fixed_order() {
     ];
     let mut last = 0;
     for block in blocks {
-        let found = at(&text, block);
+        let found = last + text[last..].find(block).unwrap_or_else(|| panic!("missing {block:?} after position {last}"));
         assert!(found > last, "out of order: {block:?}");
         last = found;
     }
-    for spelling in ["-h, --help", "-d, --device <UDID>", "--version", "--dry-run", "--verify", "--allow-empty", "<SOURCE>", "<DESTINATION>", "(required)"] {
+    for spelling in ["-h, --help", "-d, --device <UDID>", "--version", "--json", "--dry-run", "--verify", "--allow-empty", "<SOURCE>", "<DESTINATION>", "<KEY>", "(required)"] {
         assert!(text.contains(spelling), "missing {spelling:?}");
     }
     assert_eq!(text.matches("--device <UDID>").count(), 1, "inherited options must appear once");
@@ -105,7 +108,7 @@ fn bare_invocation_prints_the_same_help_and_exits_zero() {
     assert!(matches!(parse_args(&["-h"]), Ok(Invocation::Help(path)) if path.is_empty()));
     assert_eq!(code(&[], false), ExitCode::SUCCESS);
     let generated = help::render(&command::root_spec(), &[], false);
-    assert!(generated.starts_with("Mirror local music to an iPhone and pull its photos over USB or Wi-Fi"));
+    assert!(generated.starts_with("Mirror music, pull photos and inspect settings over USB or Wi-Fi"));
 }
 
 #[test]
@@ -193,6 +196,31 @@ fn nested_photos_pull_parses_with_its_own_flags() {
             assert!(dry_run && verify);
         }
         _ => panic!("expected photos pull"),
+    }
+}
+
+#[test]
+fn settings_commands_parse_with_json_and_a_key() {
+    let Invocation::Run(Cli { command, .. }) = parse_args(&["settings", "list", "--json"]).unwrap()
+    else {
+        panic!("expected settings list");
+    };
+    assert!(matches!(
+        command,
+        Command::Settings { action: SettingsAction::List { json: true } }
+    ));
+
+    let Invocation::Run(Cli { command, .. }) =
+        parse_args(&["-d", "ABC123", "settings", "get", "device-name"]).unwrap()
+    else {
+        panic!("expected settings get");
+    };
+    match command {
+        Command::Settings { action: SettingsAction::Get { key, json } } => {
+            assert_eq!(key, "device-name");
+            assert!(!json);
+        }
+        _ => panic!("expected settings get"),
     }
 }
 
@@ -315,14 +343,15 @@ fn metadata_is_complete_and_collision_free() {
         }
     }
     for id in [
-        CommandId::Root, CommandId::Device, CommandId::DeviceList, CommandId::Sync,
+        CommandId::Root, CommandId::Device, CommandId::DeviceList, CommandId::Settings,
+        CommandId::SettingsList, CommandId::SettingsGet, CommandId::Sync,
         CommandId::SyncMusic, CommandId::SyncPhotos, CommandId::SyncPhotosPull,
     ] {
         assert!(command_ids.contains(&id), "{id:?} is missing from the schema");
     }
     for id in [
-        OptionId::Help, OptionId::Version, OptionId::Device, OptionId::DryRun,
-        OptionId::Verify, OptionId::AllowEmpty,
+        OptionId::Help, OptionId::Version, OptionId::Device, OptionId::Json,
+        OptionId::DryRun, OptionId::Verify, OptionId::AllowEmpty,
     ] {
         assert!(option_ids.contains(&id), "{id:?} is missing from the schema");
     }
