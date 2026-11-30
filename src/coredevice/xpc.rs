@@ -1,6 +1,6 @@
 //! RemoteXPC framing, the minimal HTTP/2 transport and RSD service discovery.
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 
@@ -238,7 +238,10 @@ fn decode_object(cursor: &mut Cursor<'_>) -> Result<X> {
         }
         0x9000 => {
             let length = cursor.u32()? as usize;
-            let text = String::from_utf8_lossy(cursor.take(length)?).trim_end_matches('\0').to_owned();
+            let text = std::str::from_utf8(cursor.take(length)?)
+                .context("xpc: string is not valid UTF-8")?
+                .trim_end_matches('\0')
+                .to_owned();
             cursor.take(pad4(length))?;
             X::Str(text)
         }
@@ -268,7 +271,9 @@ fn decode_object(cursor: &mut Cursor<'_>) -> Result<X> {
                     .iter()
                     .position(|&byte| byte == 0)
                     .ok_or_else(|| anyhow::anyhow!("xpc: unterminated key"))?;
-                let key = String::from_utf8_lossy(cursor.take(end)?).into_owned();
+                let key = std::str::from_utf8(cursor.take(end)?)
+                    .context("xpc: dictionary key is not valid UTF-8")?
+                    .to_owned();
                 cursor.take(1 + pad4(end + 1))?;
                 dictionary.insert(key, decode_object(cursor)?);
             }
@@ -289,7 +294,7 @@ fn decode_object(cursor: &mut Cursor<'_>) -> Result<X> {
 
 pub fn decode_message(reader: &mut impl Read) -> Result<Message> {
     let mut header = [0u8; 24];
-    reader.read_exact(&mut header)?;
+    reader.read_exact(&mut header).context("xpc message header")?;
     if u32::from_le_bytes(header[0..4].try_into().expect("four bytes")) != WRAPPER_MAGIC {
         bail!("DecodeMessage: wrong magic number");
     }
@@ -303,7 +308,7 @@ pub fn decode_message(reader: &mut impl Read) -> Result<Message> {
         bail!("xpc: bad body length {length}");
     }
     let mut body = vec![0u8; length as usize];
-    reader.read_exact(&mut body)?;
+    reader.read_exact(&mut body).context("xpc message body")?;
     let mut cursor = Cursor(&body);
     if cursor.u32()? != OBJECT_MAGIC {
         bail!("xpc: wrong object magic");
@@ -407,12 +412,12 @@ impl<S: Read + Write> XpcConn<S> {
 
     fn read_frame(&mut self) -> Result<()> {
         let mut header = [0u8; 9];
-        self.stream.read_exact(&mut header)?;
+        self.stream.read_exact(&mut header).context("xpc frame header")?;
         let length = (header[0] as usize) << 16 | (header[1] as usize) << 8 | header[2] as usize;
         let (ty, flags) = (header[3], header[4]);
         let stream = u32::from_be_bytes(header[5..9].try_into().expect("four bytes")) & 0x7fff_ffff;
         let mut payload = vec![0u8; length];
-        self.stream.read_exact(&mut payload)?;
+        self.stream.read_exact(&mut payload).context("xpc frame payload")?;
         match ty {
             H2_DATA => match stream {
                 CLIENT_SERVER => self.buffers[0].extend_from_slice(&payload),

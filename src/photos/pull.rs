@@ -1,12 +1,6 @@
-use std::{
-    fs,
-    io::Write,
-    path::Path,
-    sync::atomic::Ordering,
-    time::Instant,
-};
+use std::{fs, io::Write, path::Path, time::Instant};
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 
 use crate::{
     device::{ConnectedDevice, afc::Afc},
@@ -15,7 +9,6 @@ use crate::{
 };
 
 use super::{
-    INTERRUPTED, SIGNAL, cancelled,
     hex_hash,
     metadata,
     plan::{self, Action, Plan},
@@ -25,59 +18,6 @@ use super::{
 };
 
 const AFC_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
-
-extern "C" fn on_signal(signal: libc::c_int) {
-    SIGNAL.store(signal, Ordering::SeqCst);
-    if INTERRUPTED.swap(true, Ordering::SeqCst) {
-        // SAFETY: restoring the default disposition and re-raising the same
-        // signal uses only async-signal-safe libc calls.
-        unsafe { libc::signal(signal, libc::SIG_DFL) };
-        unsafe { libc::raise(signal) };
-    }
-}
-
-struct SignalGuard {
-    interrupt: libc::sighandler_t,
-    terminate: libc::sighandler_t,
-}
-
-impl SignalGuard {
-    fn install() -> Result<Self> {
-        INTERRUPTED.store(false, Ordering::SeqCst);
-        SIGNAL.store(0, Ordering::SeqCst);
-        // SAFETY: on_signal only touches atomics and async-signal-safe libc calls.
-        let interrupt = unsafe { libc::signal(libc::SIGINT, on_signal as libc::sighandler_t) };
-        ensure!(interrupt != libc::SIG_ERR, "could not install the SIGINT handler");
-        // SAFETY: same handler and preconditions as the SIGINT installation.
-        let terminate = unsafe { libc::signal(libc::SIGTERM, on_signal as libc::sighandler_t) };
-        if terminate == libc::SIG_ERR {
-            // SAFETY: restoring the handler this guard installed.
-            unsafe { libc::signal(libc::SIGINT, interrupt) };
-            bail!("could not install the SIGTERM handler");
-        }
-        Ok(Self { interrupt, terminate })
-    }
-}
-
-impl Drop for SignalGuard {
-    fn drop(&mut self) {
-        if cancelled() {
-            let signal = SIGNAL.load(Ordering::SeqCst);
-            let signal = if signal == 0 { libc::SIGINT } else { signal };
-            eprintln!(
-                "Interrupted: stopping after the current file; saved files are kept. Re-run to resume."
-            );
-            // SAFETY: restoring the default disposition before re-raising lets
-            // the process die by the signal, so the shell reports 130 or 143.
-            unsafe { libc::signal(signal, libc::SIG_DFL) };
-            unsafe { libc::raise(signal) };
-            return;
-        }
-        // SAFETY: these handlers were installed by this guard and are restored.
-        unsafe { libc::signal(libc::SIGINT, self.interrupt) };
-        unsafe { libc::signal(libc::SIGTERM, self.terminate) };
-    }
-}
 
 #[derive(Debug, Default)]
 pub struct Summary {
@@ -180,10 +120,6 @@ pub fn run(
     };
     let mut summary = Summary::default();
     let cancel = Cancellation::new();
-    let _guard = match SignalGuard::install() {
-        Ok(guard) => guard,
-        Err(error) => return Err(AppError::new(1, error)),
-    };
 
     let result = match &mut connection {
         Connection::DryRun { afc } => {
@@ -357,7 +293,7 @@ pub(crate) fn live_pass<S: ReadOnlySource>(
                         summary.pulled_files += 1;
                         summary.pulled_bytes = summary.pulled_bytes.saturating_add(result.bytes);
                     }
-                    Err(error) if cancel.is_requested() => {
+                    Err(_) if cancel.is_requested() => {
                         eprintln!("interrupted while pulling {relative}; the temporary file was discarded");
                     }
                     Err(error) => {

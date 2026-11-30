@@ -1,6 +1,6 @@
 //! Touch input with a display-service media session held for its lifetime.
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use std::io::Write;
 use std::net::TcpStream;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -36,6 +36,7 @@ pub struct DisplaySession {
     audio: Udp,
     video: Udp,
     ready_at: Instant,
+    touch_down: Option<(u16, u16)>,
 }
 
 impl DisplaySession {
@@ -54,16 +55,24 @@ impl DisplaySession {
         invoke(&mut display, START, None, audio_start)?;
         invoke(&mut display, START, None, video_start)?;
         let hid = core.xpc(HID_SERVICE)?;
-        Ok(Self { core, display, hid, audio, video, ready_at: Instant::now() + TOUCH_DELAY })
+        Ok(Self {
+            core,
+            display,
+            hid,
+            audio,
+            video,
+            ready_at: Instant::now() + TOUCH_DELAY,
+            touch_down: None,
+        })
     }
 
     pub fn tap(&mut self, x: u16, y: u16) -> Result<()> {
         let now = Instant::now();
         if self.ready_at > now {
-            std::thread::sleep(self.ready_at - now);
+            sleep_cancellable(self.ready_at - now)?;
         }
         self.send_touch(TOUCH_CONTACT, x, y)?;
-        std::thread::sleep(HOLD);
+        sleep_cancellable(HOLD)?;
         self.send_touch(TOUCH_RELEASE, x, y)
     }
 
@@ -80,7 +89,9 @@ impl DisplaySession {
                 )]),
             ),
         ]);
-        self.hid.send(message, 0)
+        self.hid.send(message, 0)?;
+        self.touch_down = if state == TOUCH_CONTACT { Some((x, y)) } else { None };
+        Ok(())
     }
 
     pub fn stop(&mut self) -> Result<()> {
@@ -96,8 +107,21 @@ impl DisplaySession {
 
 impl Drop for DisplaySession {
     fn drop(&mut self) {
+        if let Some((x, y)) = self.touch_down.take() {
+            let _ = self.send_touch(TOUCH_RELEASE, x, y);
+        }
         let _ = self.stop();
     }
+}
+
+fn sleep_cancellable(duration: Duration) -> Result<()> {
+    let deadline = Instant::now() + duration;
+    while Instant::now() < deadline {
+        ensure!(!crate::signal::cancelled(), "interrupted while holding a touch");
+        std::thread::sleep(deadline.saturating_duration_since(Instant::now()).min(Duration::from_millis(10)));
+    }
+    ensure!(!crate::signal::cancelled(), "interrupted while holding a touch");
+    Ok(())
 }
 
 fn invoke(conn: &mut XpcConn<TcpStream>, feature: &str, action: Option<&str>, input: X) -> Result<X> {

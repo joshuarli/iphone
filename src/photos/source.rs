@@ -168,7 +168,7 @@ pub fn source_hash<S: ReadOnlySource>(source: &mut S, path: &str) -> Result<Stri
     let mut hasher = Sha256::new();
     let mut total = 0u64;
     loop {
-        if crate::photos::cancelled() {
+        if crate::signal::cancelled() {
             bail!("pull cancelled");
         }
         let chunk = reader.read_chunk(crate::device::afc::CHUNK)?;

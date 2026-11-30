@@ -67,7 +67,7 @@ impl CoreDevice {
     }
 
     pub fn xpc(&self, service: &str) -> Result<XpcConn<TcpStream>> {
-        let mut stream = self.connect_service(service)?;
+        let stream = self.connect_service(service)?;
         stream.set_read_timeout(Some(std::time::Duration::from_secs(60)))?;
         XpcConn::open(stream)
     }

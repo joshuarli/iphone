@@ -53,6 +53,7 @@ impl From<anyhow::Error> for AppError {
 }
 
 pub fn run(cli: Cli) -> Result<(), AppError> {
+    let _signal = crate::signal::SignalGuard::install().map_err(|error| AppError::new(1, error))?;
     let device = cli.device.as_deref();
     match cli.command {
         Command::Device { action } => match action {
@@ -106,6 +107,13 @@ pub fn run(cli: Cli) -> Result<(), AppError> {
     }
 }
 
+fn check_cancelled() -> Result<(), AppError> {
+    if crate::signal::cancelled() {
+        return Err(AppError::new(130, anyhow::anyhow!("interrupted")));
+    }
+    Ok(())
+}
+
 fn devices() -> Result<()> {
     let mut mux = Usbmuxd::connect()?;
     let devices = mux.list_devices()?;
@@ -146,6 +154,7 @@ fn device_status(device_udid: Option<&str>) -> Result<()> {
 }
 
 fn reveal_developer_mode(device_udid: Option<&str>) -> Result<(), AppError> {
+    check_cancelled()?;
     let mut device = ConnectedDevice::discover(device_udid).map_err(|e| AppError::new(3, e))?;
     let stream = device.amfi_stream().map_err(|e| AppError::new(3, e))?;
     let mut client = crate::device::amfi::Amfi::new(stream);
@@ -155,6 +164,7 @@ fn reveal_developer_mode(device_udid: Option<&str>) -> Result<(), AppError> {
 }
 
 fn device_battery(device_udid: Option<&str>, json: bool) -> Result<(), AppError> {
+    check_cancelled()?;
     let mut device = ConnectedDevice::discover(device_udid).map_err(|e| AppError::new(3, e))?;
     let value = {
         let stream = device.diagnostics_stream().map_err(|e| AppError::new(3, e))?;
@@ -170,12 +180,19 @@ fn device_battery(device_udid: Option<&str>, json: bool) -> Result<(), AppError>
                 println!("{output}");
             }
         }
-        None => println!("The phone did not report gas-gauge data."),
+        None => {
+            if json {
+                println!("null");
+            } else {
+                println!("The phone did not report gas-gauge data.");
+            }
+        }
     }
     Ok(())
 }
 
 fn settings_list(device_udid: Option<&str>, json: bool) -> Result<(), AppError> {
+    check_cancelled()?;
     let mut device = ConnectedDevice::discover(device_udid).map_err(|e| AppError::new(3, e))?;
     let mut capabilities = crate::settings::probe_all(device.lockdown()).map_err(|e| AppError::new(3, e))?;
     let core = crate::coredevice::CoreDevice::open(&mut device).map_err(|e| AppError::new(3, e))?;
@@ -196,6 +213,7 @@ fn settings_list(device_udid: Option<&str>, json: bool) -> Result<(), AppError> 
 }
 
 fn settings_get(device_udid: Option<&str>, key: &str, json: bool) -> Result<(), AppError> {
+    check_cancelled()?;
     let Some(definition) = crate::settings::definition(key) else {
         return Err(AppError::new(
             2,
@@ -224,6 +242,7 @@ fn settings_get(device_udid: Option<&str>, key: &str, json: bool) -> Result<(), 
 }
 
 fn settings_set(device_udid: Option<&str>, key: &str, value: &str, json: bool) -> Result<(), AppError> {
+    check_cancelled()?;
     let Some(definition) = crate::settings::definition(key) else {
         return Err(AppError::new(
             2,
@@ -248,6 +267,7 @@ fn settings_set(device_udid: Option<&str>, key: &str, value: &str, json: bool) -
         crate::settings::apply(key, value, writer.lockdown(), verifier.lockdown())
             .map_err(|e| AppError::new(3, e))?
     };
+    check_cancelled()?;
     if json {
         println!("{}", serde_json::to_string_pretty(&outcome).map_err(|e| AppError::new(1, e))?);
     } else {
@@ -270,10 +290,17 @@ fn settings_set(device_udid: Option<&str>, key: &str, value: &str, json: bool) -
 }
 
 fn screenshot(path: &std::path::Path, format: &str, device_udid: Option<&str>) -> Result<(), AppError> {
+    check_cancelled()?;
     if !matches!(format, "png" | "jpeg") {
         return Err(AppError::new(
             2,
             anyhow::anyhow!("{}", crate::cli::usage_error(&["screenshot"], format!("--format must be png or jpeg, got {format:?}"))),
+        ));
+    }
+    if path.is_dir() || path.is_symlink() {
+        return Err(AppError::new(
+            2,
+            anyhow::anyhow!("screenshot destination must be a regular file path, not a directory or symlink"),
         ));
     }
     let mut device = ConnectedDevice::discover(device_udid).map_err(|e| AppError::new(3, e))?;
@@ -284,6 +311,7 @@ fn screenshot(path: &std::path::Path, format: &str, device_udid: Option<&str>) -
     )
     .map_err(|e| AppError::new(3, e))?;
     let bytes = service.screenshot(format).map_err(|e| AppError::new(3, e))?;
+    check_cancelled()?;
     if !crate::coredevice::services::image_header_is_valid(&bytes, format) {
         return Err(AppError::new(3, anyhow::anyhow!("screenshot did not have a {format} header")));
     }
@@ -309,6 +337,7 @@ fn screenshot(path: &std::path::Path, format: &str, device_udid: Option<&str>) -
         file.write_all(&bytes).map_err(|e| AppError::new(1, e))?;
         file.sync_all().map_err(|e| AppError::new(1, e))?;
     }
+    check_cancelled()?;
     std::fs::rename(&temporary, path).map_err(|e| AppError::new(1, e))?;
     if let Some(parent) = path.parent()
         && let Ok(directory) = std::fs::File::open(parent)
@@ -321,6 +350,7 @@ fn screenshot(path: &std::path::Path, format: &str, device_udid: Option<&str>) -
 }
 
 fn clipboard_get(device_udid: Option<&str>) -> Result<(), AppError> {
+    check_cancelled()?;
     let mut device = ConnectedDevice::discover(device_udid).map_err(|e| AppError::new(3, e))?;
     let core = crate::coredevice::CoreDevice::open(&mut device).map_err(|e| AppError::new(3, e))?;
     let mut service = crate::coredevice::services::CoreService::open(
@@ -336,6 +366,7 @@ fn clipboard_get(device_udid: Option<&str>) -> Result<(), AppError> {
 }
 
 fn clipboard_set(device_udid: Option<&str>, text: &str) -> Result<(), AppError> {
+    check_cancelled()?;
     let mut device = ConnectedDevice::discover(device_udid).map_err(|e| AppError::new(3, e))?;
     let core = crate::coredevice::CoreDevice::open(&mut device).map_err(|e| AppError::new(3, e))?;
     let mut service = crate::coredevice::services::CoreService::open(
@@ -344,6 +375,7 @@ fn clipboard_set(device_udid: Option<&str>, text: &str) -> Result<(), AppError> 
     )
     .map_err(|e| AppError::new(3, e))?;
     service.clipboard_set(text).map_err(|e| AppError::new(3, e))?;
+    check_cancelled()?;
     let observed = {
         let mut verifier_device = ConnectedDevice::discover(device_udid).map_err(|e| AppError::new(3, e))?;
         let verifier_core = crate::coredevice::CoreDevice::open(&mut verifier_device)
@@ -363,6 +395,7 @@ fn clipboard_set(device_udid: Option<&str>, text: &str) -> Result<(), AppError> 
 }
 
 fn app_list(device_udid: Option<&str>, json: bool) -> Result<(), AppError> {
+    check_cancelled()?;
     let mut device = ConnectedDevice::discover(device_udid).map_err(|e| AppError::new(3, e))?;
     let core = crate::coredevice::CoreDevice::open(&mut device).map_err(|e| AppError::new(3, e))?;
     let mut service = crate::coredevice::services::CoreService::open(
@@ -387,6 +420,7 @@ fn app_list(device_udid: Option<&str>, json: bool) -> Result<(), AppError> {
 }
 
 fn app_launch(device_udid: Option<&str>, bundle_id: &str) -> Result<(), AppError> {
+    check_cancelled()?;
     let mut device = ConnectedDevice::discover(device_udid).map_err(|e| AppError::new(3, e))?;
     let core = crate::coredevice::CoreDevice::open(&mut device).map_err(|e| AppError::new(3, e))?;
     let mut service = crate::coredevice::services::CoreService::open(
@@ -401,6 +435,7 @@ fn app_launch(device_udid: Option<&str>, bundle_id: &str) -> Result<(), AppError
 }
 
 fn orientation_rotate(device_udid: Option<&str>, direction: &str) -> Result<(), AppError> {
+    check_cancelled()?;
     if !matches!(direction, "left" | "right") {
         return Err(AppError::new(
             2,
@@ -420,6 +455,7 @@ fn orientation_rotate(device_udid: Option<&str>, direction: &str) -> Result<(), 
 }
 
 fn springboard_icons(device_udid: Option<&str>, json: bool) -> Result<(), AppError> {
+    check_cancelled()?;
     let mut device = ConnectedDevice::discover(device_udid).map_err(|e| AppError::new(3, e))?;
     let stream = device.springboard_stream().map_err(|e| AppError::new(3, e))?;
     let mut client = crate::device::springboard::SpringBoard::new(stream);
@@ -447,10 +483,12 @@ fn hid_tap(device_udid: Option<&str>, x: &str, y: &str) -> Result<(), AppError> 
     };
     let x = parse("X", x)?;
     let y = parse("Y", y)?;
+    check_cancelled()?;
     let mut device = ConnectedDevice::discover(device_udid).map_err(|e| AppError::new(3, e))?;
     let mut session = crate::coredevice::hid::DisplaySession::open(&mut device)
         .map_err(|e| AppError::new(3, e))?;
     session.tap(x, y).map_err(|e| AppError::new(3, e))?;
+    check_cancelled()?;
     session.stop().map_err(|e| AppError::new(3, e))?;
     println!("Tap sent at {x},{y} inside an active display session; no independent effect check is available.");
     Ok(())
@@ -462,6 +500,7 @@ fn shortcuts_run(
     input: &str,
     bundle: &str,
 ) -> Result<(), AppError> {
+    check_cancelled()?;
     let url = crate::coredevice::services::shortcuts_url(name, input);
     let mut device = ConnectedDevice::discover(device_udid).map_err(|e| AppError::new(3, e))?;
     let core = crate::coredevice::CoreDevice::open(&mut device).map_err(|e| AppError::new(3, e))?;
@@ -478,6 +517,7 @@ fn shortcuts_run(
 }
 
 fn coredevice_probe(device_udid: Option<&str>, json: bool) -> Result<(), AppError> {
+    check_cancelled()?;
     let mut device = ConnectedDevice::discover(device_udid).map_err(|e| AppError::new(3, e))?;
     let core = crate::coredevice::CoreDevice::open(&mut device).map_err(|e| AppError::new(3, e))?;
     #[derive(serde::Serialize)]
@@ -567,6 +607,7 @@ fn sync(source: &Path, device_udid: Option<&str>, dry_run: bool, verify: bool, a
 
     let mut previous_mutations = usize::MAX;
     loop {
+        check_cancelled()?;
         let (_capture, snapshot) = Catalogue::capture(&mut afc, &scratch)
             .map_err(|e| AppError::new(4, e))?;
         let scan = source::scan(&source_root, &cached.files, verify)

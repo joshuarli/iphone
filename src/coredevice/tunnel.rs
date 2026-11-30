@@ -1,7 +1,7 @@
 //! A command-scoped userspace CDTunnel: CoreDeviceProxy over paired Lockdown,
 //! smoltcp carrying the device's IPv6 traffic, and a loopback TCP proxy.
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use mio::net::{TcpListener as MioListener, TcpStream as MioTcp};
 use mio::{Events, Interest, Poll, Token};
 use smoltcp::iface::{Config, Interface, SocketHandle, SocketSet};
@@ -23,6 +23,9 @@ use super::ProxySource;
 pub const CORE_DEVICE_PROXY: &str = "com.apple.internal.devicecompute.CoreDeviceProxy";
 const REQUESTED_MTU: u32 = 8000;
 const CLIENT_BUF: usize = 1 << 20;
+const MAX_QUEUE_PACKETS: usize = 256;
+const MAX_PLAINTEXT: usize = 1 << 20;
+const MAX_CLIENTS: usize = 64;
 const REPLY_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Debug)]
@@ -99,7 +102,9 @@ impl TxToken for Tx<'_> {
     fn consume<R, F: FnOnce(&mut [u8]) -> R>(self, length: usize, f: F) -> R {
         let mut bytes = vec![0u8; length];
         let result = f(&mut bytes);
-        self.0.push_back(bytes);
+        if self.0.len() < MAX_QUEUE_PACKETS {
+            self.0.push_back(bytes);
+        }
         result
     }
 }
@@ -169,14 +174,14 @@ impl Link {
                 }
                 Ok(_) => {
                     self.tls.process_new_packets()?;
-                    self.drain_plaintext();
+                    self.drain_plaintext()?;
                 }
                 Err(error) if error.kind() == ErrorKind::WouldBlock => break,
                 Err(error) if error.kind() == ErrorKind::Interrupted => continue,
                 Err(error) => return Err(error.into()),
             }
         }
-        self.drain_plaintext();
+        self.drain_plaintext()?;
         while self.plaintext.len() >= 40 {
             if self.plaintext[0] >> 4 != 6 {
                 bail!("not an IPv6 packet: version {}", self.plaintext[0] >> 4);
@@ -185,20 +190,32 @@ impl Link {
             if self.plaintext.len() < total {
                 break;
             }
-            rx.push_back(self.plaintext.drain(..total).collect());
+            if rx.len() < MAX_QUEUE_PACKETS {
+                rx.push_back(self.plaintext.drain(..total).collect());
+            } else {
+                self.plaintext.drain(..total);
+            }
         }
         Ok(alive)
     }
 
-    fn drain_plaintext(&mut self) {
+    fn drain_plaintext(&mut self) -> Result<()> {
         let mut buffer = [0u8; 65536];
         loop {
             match self.tls.reader().read(&mut buffer) {
                 Ok(0) => break,
-                Ok(length) => self.plaintext.extend_from_slice(&buffer[..length]),
+                Ok(length) => {
+                    ensure!(
+                        self.plaintext.len() + length <= MAX_PLAINTEXT,
+                        "tunnel plaintext buffer exceeded {} bytes",
+                        MAX_PLAINTEXT
+                    );
+                    self.plaintext.extend_from_slice(&buffer[..length]);
+                }
                 Err(_) => break,
             }
         }
+        Ok(())
     }
 
     fn write(&mut self, tx: &mut VecDeque<Vec<u8>>) -> Result<()> {
@@ -435,6 +452,7 @@ fn event_loop(
             if event.token() == LISTENER {
                 loop {
                     match listener.accept() {
+                        Ok((socket, _)) if clients.len() >= MAX_CLIENTS => drop(socket),
                         Ok((mut socket, _)) => {
                             socket.set_nodelay(true).ok();
                             let token = next_token;
@@ -653,5 +671,14 @@ mod tests {
     fn cdtunnel_rejects_a_bad_magic() {
         let bytes = b"NOPE!!!!\0\0{}";
         assert!(parse_cdtunnel_response(&mut &bytes[..]).is_err());
+    }
+
+    #[test]
+    fn transmit_queue_drops_packets_past_its_capacity() {
+        let mut queue: VecDeque<Vec<u8>> = (0..MAX_QUEUE_PACKETS).map(|_| vec![1]).collect();
+        let before = queue.len();
+        Tx(&mut queue).consume(1, |bytes| bytes[0] = 2);
+        assert_eq!(queue.len(), before, "a full queue must drop, not grow");
+        assert!(queue.iter().all(|packet| packet == &[1]));
     }
 }

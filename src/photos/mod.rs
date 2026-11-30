@@ -5,15 +5,6 @@ pub mod source;
 pub mod state;
 pub mod transfer;
 
-use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
-
-pub(crate) static INTERRUPTED: AtomicBool = AtomicBool::new(false);
-pub(crate) static SIGNAL: AtomicI32 = AtomicI32::new(0);
-
-pub(crate) fn cancelled() -> bool {
-    INTERRUPTED.load(Ordering::SeqCst)
-}
-
 #[cfg(test)]
 mod tests;
 

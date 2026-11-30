@@ -7,6 +7,7 @@ mod engine;
 mod photos;
 mod plan;
 mod settings;
+mod signal;
 mod source;
 mod state;
 

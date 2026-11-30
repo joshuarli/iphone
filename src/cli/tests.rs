@@ -599,6 +599,11 @@ fn docs_match_generated_help() {
             assert!(docs.contains(positional.name), "docs/cli.md omits {}", positional.name);
         }
     }
+    let mut seen = std::collections::BTreeSet::new();
+    for line in generated.lines().filter(|line| line.starts_with("  iphone ")) {
+        let example = line.trim();
+        assert!(seen.insert(example), "help repeats the example {example:?}");
+    }
     assert!(readme.contains("iphone device list"));
     assert!(readme.contains("iphone sync photos"));
     assert!(readme.contains("sync photos pull"));

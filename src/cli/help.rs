@@ -19,10 +19,8 @@ fn render_root(spec: &CommandSpec, terminal: bool) -> String {
         push_block(&mut out, subcommand, &mut Vec::new(), 1);
     }
     out.push_str("\nExamples:\n");
-    out.push_str(&example_lines(spec.examples));
-    for subcommand in &spec.subcommands {
-        push_examples(&mut out, subcommand);
-    }
+    let mut seen = std::collections::BTreeSet::new();
+    push_examples(&mut out, spec, &mut seen);
     out.push('\n');
     out.push_str(EXIT_CODES);
     out.push('\n');
@@ -62,10 +60,14 @@ fn render_page(spec: &CommandSpec, path: &[&str]) -> String {
     out
 }
 
-fn push_examples(out: &mut String, spec: &CommandSpec) {
-    out.push_str(&example_lines(spec.examples));
+fn push_examples(out: &mut String, spec: &CommandSpec, seen: &mut std::collections::BTreeSet<&'static str>) {
+    for example in spec.examples {
+        if seen.insert(*example) {
+            out.push_str(&format!("  {example}\n"));
+        }
+    }
     for subcommand in &spec.subcommands {
-        push_examples(out, subcommand);
+        push_examples(out, subcommand, seen);
     }
 }
 

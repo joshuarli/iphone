@@ -3,7 +3,7 @@ use std::{
     io::{BufReader, Read, Write},
     os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
-    sync::atomic::{AtomicBool, AtomicU64, Ordering},
+    sync::atomic::{AtomicU64, Ordering},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -32,7 +32,7 @@ impl Cancellation {
     }
 
     pub fn is_requested(&self) -> bool {
-        self.local.load(Ordering::SeqCst) || super::cancelled()
+        self.local.load(Ordering::SeqCst) || crate::signal::cancelled()
     }
 }
 

@@ -188,28 +188,19 @@ Examples:
   iphone device reveal-developer-mode
   iphone device battery --json
   iphone settings list --json
-  iphone settings list --json
   iphone settings get device-name
   iphone settings set device-name Joshua-iPhone
   iphone coredevice probe --json
-  iphone coredevice probe --json
   iphone screenshot screen.png
-  iphone clipboard get
   iphone clipboard get
   iphone clipboard set copied
   iphone app list --json
-  iphone app list --json
   iphone app launch com.apple.Maps
   iphone orientation rotate left
-  iphone orientation rotate left
-  iphone springboard icons --json
   iphone springboard icons --json
   iphone shortcuts run ChargeLimit --input 80
-  iphone shortcuts run ChargeLimit --input 80
-  iphone hid tap 32768 32768
   iphone hid tap 32768 32768
   iphone sync music ~/Music --dry-run
-  iphone -d ABC123 sync music ~/Music --dry-run
   iphone -d ABC123 sync music ~/Music
   iphone -d ABC123 sync music ~/Music --verify
   iphone sync music ~/Music --allow-empty

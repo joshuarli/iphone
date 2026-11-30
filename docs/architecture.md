@@ -114,6 +114,14 @@ remains. An ordinary rerun trusts recorded local metadata and reads no media;
 the next resource, discards the in-flight temporary file, and re-raises the
 signal after cleanup so the shell sees 130 or 143.
 
+`src/signal.rs` owns that handler for every command, not only photos pull.
+Device-control commands check the shared cancellation token at each step;
+a touch is released and the display session is stopped on the way out. A
+screenshot is published by rename only after its temporary file is synced,
+so an interrupted capture leaves no partial destination. The tunnel's packet
+queues, plaintext buffer and client map are capped with explicit drop or reject
+policies.
+
 ## Planning
 
 The source tree is preflighted before any mutation. Whole-file SHA-256 digests,
