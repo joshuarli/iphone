@@ -125,7 +125,12 @@ impl Afc {
 
     pub fn stat(&mut self, path: &str) -> Result<BTreeMap<String, String>> {
         let response = self.call(GET_FILE_INFO, path.as_bytes(), &[])?;
-        Ok(parse_kv(&response.header_payload))
+        let fields = if response.header_payload.is_empty() {
+            &response.payload
+        } else {
+            &response.header_payload
+        };
+        Ok(parse_kv(fields))
     }
 
     pub fn file_size(&mut self, path: &str) -> Result<u64> {
@@ -404,6 +409,28 @@ mod tests {
         });
         afc.write_new("Airlock/Media/1.m4a", &data, 1024).unwrap();
         assert_eq!(afc.hash_file("Airlock/Media/1.m4a", 1024).unwrap(), expected);
+        thread.join().unwrap();
+    }
+
+    #[test]
+    fn reads_file_info_from_packet_payload() {
+        use std::io::Write;
+        let (local, mut phone) = std::os::unix::net::UnixStream::pair().unwrap();
+        let mut afc = Afc::new(Stream::plain(local));
+        let thread = std::thread::spawn(move || loop {
+            let (sequence, opcode, _, _) = read_frame(&mut phone);
+            match opcode {
+                GET_FILE_INFO => phone.write_all(&frame(sequence, GET_FILE_INFO, &[], b"st_size\011\0")).unwrap(),
+                FILE_OPEN => phone.write_all(&frame(sequence, FILE_OPEN, &7u64.to_le_bytes(), &[])).unwrap(),
+                READ => phone.write_all(&frame(sequence, READ, &[], b"audio bytes")).unwrap(),
+                FILE_CLOSE => {
+                    phone.write_all(&frame(sequence, STATUS, &0u64.to_le_bytes(), &[])).unwrap();
+                    break;
+                }
+                _ => unreachable!(),
+            }
+        });
+        assert_eq!(afc.read_file("Airlock/Media/1.m4a", 1024).unwrap(), b"audio bytes");
         thread.join().unwrap();
     }
 
