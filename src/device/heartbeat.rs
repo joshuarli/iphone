@@ -88,9 +88,11 @@ fn send(stream: &mut Stream) -> Result<()> {
 }
 
 fn record(slot: &Mutex<Option<String>>, reason: impl Into<String>) {
+    let reason = reason.into();
+    eprintln!("iphone: heartbeat stopped: {reason}");
     if let Ok(mut guard) = slot.lock()
         && guard.is_none() {
-            *guard = Some(reason.into());
+            *guard = Some(reason);
     }
 }
 
@@ -101,6 +103,7 @@ fn record(slot: &Mutex<Option<String>>, reason: impl Into<String>) {
 pub struct Heartbeat {
     stop: Arc<AtomicBool>,
     lost: Arc<Mutex<Option<String>>>,
+    valid: Arc<AtomicBool>,
     worker: Option<JoinHandle<()>>,
 }
 
@@ -110,6 +113,10 @@ impl Heartbeat {
             Ok(guard) => guard.clone(),
             Err(_) => Some("heartbeat state was poisoned".to_owned()),
         }
+    }
+
+    pub fn validity(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.valid)
     }
 }
 
@@ -139,11 +146,20 @@ pub fn start(mut stream: Stream) -> Result<Heartbeat> {
 
     let stop = Arc::new(AtomicBool::new(false));
     let lost = Arc::new(Mutex::new(None));
+    let valid = Arc::new(AtomicBool::new(true));
     let worker_stop = Arc::clone(&stop);
     let worker_lost = Arc::clone(&lost);
+    let worker_valid = Arc::clone(&valid);
+    struct InvalidateOnExit(Arc<AtomicBool>);
+    impl Drop for InvalidateOnExit {
+        fn drop(&mut self) {
+            self.0.store(false, Ordering::SeqCst);
+        }
+    }
     let worker = thread::Builder::new()
         .name("iphone-heartbeat".to_owned())
         .spawn(move || {
+            let _invalidate = InvalidateOnExit(Arc::clone(&worker_valid));
             loop {
                 if worker_stop.load(Ordering::Relaxed) {
                     break;
@@ -152,10 +168,6 @@ pub fn start(mut stream: Stream) -> Result<Heartbeat> {
                     Ok(Some(reply)) => {
                         if reply.sleepy {
                             record(&worker_lost, "device sent SleepyTime");
-                            break;
-                        }
-                        if reply.interval.is_some_and(|interval| interval == 0) {
-                            record(&worker_lost, "device sent a zero heartbeat Interval");
                             break;
                         }
                         if let Err(error) = send(&mut stream) {
@@ -172,7 +184,7 @@ pub fn start(mut stream: Stream) -> Result<Heartbeat> {
             }
         })
         .context("spawning the heartbeat worker")?;
-    Ok(Heartbeat { stop, lost, worker: Some(worker) })
+    Ok(Heartbeat { stop, lost, valid, worker: Some(worker) })
 }
 
 #[cfg(test)]
@@ -319,6 +331,7 @@ mod tests {
             thread::sleep(Duration::from_millis(20));
         }
         assert_eq!(heartbeat.lost().as_deref(), Some("device sent SleepyTime"));
+        assert!(!heartbeat.validity().load(Ordering::SeqCst));
         release.send(()).unwrap();
     }
 }

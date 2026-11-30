@@ -15,10 +15,23 @@ sockaddr; usbmuxd does not route `Connect` for it, so service streams are opened
 as TCP sockets to that address. Lockdown withholds `UniqueDeviceID` over Wi-Fi
 until a paired session is active, so that session starts before identity is
 read. Both transports share the same lockdown, AFC and ATC protocols, pair
-record and TLS verifier. Wi-Fi registration is not reliable: a phone can remain
-reachable by Bonjour and lockdown while usbmuxd lists no device and AFC refuses
-connections. The Wi-Fi path is best-effort and unresolved; USB remains the
-supported path when a command must work.
+record and TLS verifier.
+
+A network command starts `com.apple.mobile.heartbeat` before its first service
+and answers Marco with Polo for the command's lifetime. Service streams carry
+that heartbeat's validity flag: once the heartbeat stops, any read or write on
+a service opened under it fails with a heartbeat-loss error instead of a
+misleading protocol error. `StartService`, TCP connect, TLS handshake, heartbeat
+exchange and the first service response are separate error stages. The next
+service open detects a lost heartbeat, reports the reason and creates a fresh
+heartbeat and validity flag. Services already opened under the old heartbeat
+stay invalid and must be reopened by the caller.
+
+usbmuxd registration is still not required for a known paired phone: with
+`IPHONE_DEVICE_HOST` set, the tool reads that UDID's pair record through
+usbmuxd and opens Lockdown over a hostname or IP even when `ListDevices` is
+empty. See [testing.md](testing.md#over-wi-fi) for the qualified cable-absent
+pull; USB remains the path to use when a command must work without qualification.
 
 ## Developer Mode
 

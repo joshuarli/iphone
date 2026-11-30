@@ -11,6 +11,7 @@ pub mod usbmuxd;
 
 use std::{
     net::{IpAddr, SocketAddr, ToSocketAddrs},
+    sync::{Arc, atomic::AtomicBool},
     time::Duration,
 };
 
@@ -38,6 +39,7 @@ pub struct ConnectedDevice {
     device: Device,
     lockdown: Lockdown,
     heartbeat: Option<heartbeat::Heartbeat>,
+    heartbeat_valid: Option<Arc<AtomicBool>>,
 }
 
 fn resolve_endpoint(host: &str) -> Result<SocketAddr> {
@@ -112,7 +114,7 @@ impl ConnectedDevice {
         if !network {
             lockdown.start_session(&record)?;
         }
-        Ok(Self { info, record, device: selected, lockdown, heartbeat: None })
+        Ok(Self { info, record, device: selected, lockdown, heartbeat: None, heartbeat_valid: None })
     }
 
     pub fn udid(&self) -> &str {
@@ -135,19 +137,28 @@ impl ConnectedDevice {
         let (port, requires_tls) = self
             .lockdown
             .start_service(service)
-            .with_context(|| format!("starting {service}"))?;
+            .with_context(|| format!("{service}: StartService failed"))?;
         let plain = self
             .device
             .connect(port)
-            .with_context(|| format!("connecting to {service} on port {port}"))?;
+            .with_context(|| format!("{service}: TCP connect to port {port} failed"))?;
         let mut stream = if requires_tls {
+            let config = self
+                .record
+                .client_config()
+                .with_context(|| format!("{service}: client certificate unavailable"))?;
             plain
-                .upgrade_to_tls(self.record.client_config()?)
-                .with_context(|| format!("upgrading {service} to TLS"))?
+                .upgrade_to_tls(config)
+                .with_context(|| format!("{service}: TLS handshake failed"))?
         } else {
             plain
         };
-        stream.set_timeout(Some(timeout))?;
+        stream
+            .set_timeout(Some(timeout))
+            .with_context(|| format!("{service}: setting socket timeout failed"))?;
+        if let Some(valid) = &self.heartbeat_valid {
+            stream = stream.with_validity(Arc::clone(valid));
+        }
         Ok(stream)
     }
 
@@ -155,16 +166,22 @@ impl ConnectedDevice {
         if !matches!(self.device.transport, Transport::Network(_)) {
             return Ok(());
         }
-        if let Some(heartbeat) = &self.heartbeat {
-            if let Some(reason) = heartbeat.lost() {
-                bail!("network heartbeat lost: {reason}");
-            }
+        let lost = self.heartbeat.as_ref().and_then(|heartbeat| heartbeat.lost());
+        if let Some(reason) = lost {
+            self.heartbeat = None;
+            self.heartbeat_valid = None;
+            eprintln!("iphone: network heartbeat lost ({reason}); reopening network services");
+        }
+        if self.heartbeat.is_some() {
             return Ok(());
         }
-        let stream = self.raw_service("com.apple.mobile.heartbeat", Duration::from_secs(30))?;
-        self.heartbeat = Some(
-            heartbeat::start(stream).context("starting the network heartbeat")?,
-        );
+        let stream = self
+            .raw_service("com.apple.mobile.heartbeat", Duration::from_secs(30))
+            .context("heartbeat: service startup failed")?;
+        let heartbeat = heartbeat::start(stream)
+            .context("heartbeat: first Marco/Polo exchange failed")?;
+        self.heartbeat_valid = Some(heartbeat.validity());
+        self.heartbeat = Some(heartbeat);
         Ok(())
     }
 

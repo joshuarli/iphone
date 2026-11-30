@@ -1,15 +1,6 @@
 Prefix: IMS
 Next: 10
 
-### IMS-6 · P1 · Heartbeat loss and connection stages are invisible
-
-- **Area:** diagnostics
-- **Where:** src/device/mod.rs:95-105
-- **Problem:** A network service failure is reported only at first use, so a failed TLS handshake, a rejected heartbeat and a closed heartbeat are indistinguishable. Services opened before a lost heartbeat stay in use and fail later with an unrelated error.
-- **Recommendation:** Report TCP connected, TLS completed, heartbeat active, service started and first response as separate stages. Mark services invalid when the heartbeat dies and recreate them instead of reusing them.
-- **Fix with:** reference-parity
-- **Effort:** M
-
 ### IMS-8 · P2 · CoreDevice control over paired network Lockdown is unproven
 
 - **Area:** CoreDevice
