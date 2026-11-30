@@ -1,8 +1,9 @@
 # iphone
 
-Local USB and Wi-Fi workflows: Music mirrors a Mac folder into the phone; photos
-pull copies accessible media from the phone into a local archive. See
-[README.md](README.md) for use.
+Local USB and best-effort Wi-Fi workflows: Music mirrors a Mac folder into the
+phone; photos pull copies accessible media from the phone into a local archive.
+Wi-Fi registration and AFC access are unreliable and unresolved; prefer USB for
+work that must succeed. See [README.md](README.md) for use.
 
 Build: `cargo build --release`. Test: `cargo test`. Dependency graph:
 `cargo tree | rg 'tokio|symphonia|ffmpeg'` must print nothing.

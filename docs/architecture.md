@@ -15,7 +15,10 @@ sockaddr; usbmuxd does not route `Connect` for it, so service streams are opened
 as TCP sockets to that address. Lockdown withholds `UniqueDeviceID` over Wi-Fi
 until a paired session is active, so that session starts before identity is
 read. Both transports share the same lockdown, AFC and ATC protocols, pair
-record and TLS verifier.
+record and TLS verifier. Wi-Fi registration is not reliable: a phone can remain
+reachable by Bonjour and lockdown while usbmuxd lists no device and AFC refuses
+connections. The Wi-Fi path is best-effort and unresolved; USB remains the
+supported path when a command must work.
 
 ## CoreDevice transport
 

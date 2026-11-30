@@ -91,6 +91,17 @@ sync with no USB cable:
 
 Music over Wi-Fi has not been exercised on hardware.
 
+**The Wi-Fi path is unreliable and unresolved.** The same phone later dropped
+out of usbmuxd's device list while its Bonjour service was still advertised and
+lockdown on direct TCP still answered `DeviceName`. `StartService com.apple.afc`
+returned a port, but the socket closed as soon as AFC framing was sent —
+reproduced through this repo's own Rust stack. Unlocking the phone and
+re-triggering Finder Wi-Fi sync did not restore it; no USB device was attached.
+Discovery is therefore not the missing piece, and a Bonjour fallback would not
+fix it. Treat Wi-Fi as best-effort: use USB when a command must work. The exact
+reproduction, retry condition and remaining work are in
+[docs/roadmap.md](roadmap.md#blocked).
+
 ## Photo metadata sidecar
 
 Offline tests cover favorites, trashed-asset exclusion, user-album filtering by

@@ -20,6 +20,11 @@ Local USB or Wi-Fi workflows for one paired iPhone:
 
 USB needs the phone unlocked and trusted. Wi-Fi needs Wi-Fi sync already enabled
 in Finder and the phone on the same network; this tool does not automate Finder.
+**Wi-Fi is unreliable and unresolved:** the phone can advertise over Bonjour and
+answer lockdown while usbmuxd lists no device and AFC refuses service
+connections, so `device`, `sync music` and `sync photos pull` may all fail with
+exit 3. Use a USB cable when a command must work. See
+[docs/testing.md](docs/testing.md#over-wi-fi).
 
 `shortcuts run` builds a `shortcuts://run-shortcut` URL and launches the
 Shortcuts app with a `payloadURL`. It reports the process token only: a launch

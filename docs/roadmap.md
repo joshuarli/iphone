@@ -4,7 +4,7 @@ This is the single plan for this repository: all current and future work, and th
 
 ## Status
 
-- State: `handoff`. Campaign: **Photos metadata**. Slice in progress: **PM-2** (apply metadata to the Mac Photos library), blocked on AFC access.
+- State: `handoff`. Campaign: **Photos metadata**. Slice in progress: **PM-2** (apply metadata to the Mac Photos library), blocked on AFC access. Wi-Fi transport is best-effort and unresolved; see **Photos metadata → Blocked**.
 - Last accepted revision: `4bd0a48`. Integration branch green: `cargo test` 162 passed, 0 failed; `cargo build --release` succeeds; `cargo tree | rg 'tokio|symphonia|ffmpeg'` empty. Standards gate applied and its four must-fixes folded into `4bd0a48`.
 - Accepted slices: CTL-1, CTL-T, CTL-2, CTL-3, CTL-4, CTL-5, CTL-6; WI-FI-1 (paired Wi-Fi transport); PM-1 (favorites/album sidecar).
 - Parked: **CTL-7** (HID) — the HID and display-service media services are not advertised on the qualified phone (Developer Mode off, iOS 27.2.1). Retry condition: `iphone settings get developer-mode` reports true and `iphone coredevice probe --json` lists the HID services; then prove the display-session lifecycle before sending input.
@@ -114,8 +114,8 @@ PM-1 is accepted; PM-2 is next and blocked on hardware (see **Photos metadata �
 
 ### Blocked
 
-- AFC access to `00008101-000D501E22D8001E` is gone: usbmuxd lists zero devices, the Bonjour advertisement persists, lockdown on direct TCP returns the correct `DeviceName`, but `StartService com.apple.afc` returns a port whose socket closes as soon as AFC framing is sent. This was reproduced through the repo's own Rust stack. Unlocking the phone did not restore it; Finder's Wi-Fi sync session appears to have ended.
-- Retry condition: connect the phone over USB (preferred) or re-trigger Wi-Fi sync in Finder while the phone is unlocked, then confirm `iphone device list` shows the phone and `iphone device` reports it. Bonjour fallback is not a fix — discovery is not the missing piece.
+- **Wi-Fi is unreliable and unresolved.** AFC access to `00008101-000D501E22D8001E` is gone: usbmuxd lists zero devices, the Bonjour advertisement persists, lockdown on direct TCP returns the correct `DeviceName`, but `StartService com.apple.afc` returns a port whose socket closes as soon as AFC framing is sent. This was reproduced through the repo's own Rust stack. Unlocking the phone and re-triggering Finder Wi-Fi sync did not restore it; no USB device is attached. Treat Wi-Fi as best-effort and use USB when a command must work. This is a documented limitation, not an accepted behavior.
+- Retry condition: connect the phone over USB. Re-triggering Wi-Fi sync in Finder is no longer sufficient on its own; confirm `iphone device list` shows the phone and `iphone device` reports it before relying on AFC. Bonjour fallback is not a fix — discovery is not the missing piece.
 - After that, run a `--metadata` dry run, compare the parsed counts with the phone, then a live pull into a scratch archive and inspect the sidecar before starting PM-2.
 
 ### Reference
