@@ -14,7 +14,8 @@ use crate::{
         metadata::{self, CatalogIdentity},
     },
     catalogue::{Catalogue, Snapshot, Track},
-    device::{ConnectedDevice, lockdown::Lockdown, usbmuxd::Usbmuxd},
+    device::ConnectedDevice,
+    device::usbmuxd::{Transport, Usbmuxd},
     plan::{self, Action, Plan},
     source::{self, CachedFile, SourceFile, SourceSnapshot},
     state::{DeviceState, PendingSession, ProcessLock, Store, lock_path},
@@ -76,19 +77,19 @@ fn devices() -> Result<()> {
     let mut mux = Usbmuxd::connect()?;
     let devices = mux.list_devices()?;
     if devices.is_empty() {
-        println!("No attached USB devices.");
+        println!("No attached devices.");
         return Ok(());
     }
     for device in devices {
         print!("{}", device.udid);
-        if let Ok(fresh) = Usbmuxd::connect()
-            && let Ok(stream) = fresh.connect_to_service(device.device_id, 62078)
-        {
-            let mut lockdown = Lockdown::connect(stream, "iphone");
-            if let Ok(info) = lockdown.read_info() {
-                print!("\t{}\tiOS {}\t{}", info.name, info.ios, info.udid);
-            }
+        if let Ok(connected) = ConnectedDevice::discover(Some(&device.udid)) {
+            let info = connected.device_info();
+            print!("\t{}\tiOS {}\t{}", info.name, info.ios, info.udid);
         }
+        print!("\t{}", match device.transport {
+            Transport::Usb => "USB",
+            Transport::Network(_) => "Wi-Fi",
+        });
         let trusted = mux.pair_record(&device.udid).is_ok();
         println!("\t{}", if trusted { "paired" } else { "not trusted — unlock and choose Trust" });
     }
@@ -104,7 +105,10 @@ fn device_status(device_udid: Option<&str>) -> Result<()> {
     if let Some(model) = &info.model {
         println!("\tModel: {model}");
     }
-    println!("\tStatus: connected and paired over USB");
+    println!("\tStatus: connected and paired over {}", match device.transport() {
+        Transport::Usb => "USB",
+        Transport::Network(_) => "Wi-Fi",
+    });
     Ok(())
 }
 

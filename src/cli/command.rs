@@ -3,7 +3,7 @@
 
 pub const BIN: &str = "iphone";
 
-pub const ABOUT: &str = "Mirror local music to an iPhone and pull its photos over USB";
+pub const ABOUT: &str = "Mirror local music to an iPhone and pull its photos over USB or Wi-Fi";
 
 pub const EXIT_CODES: &str = "\
 Exit codes:
@@ -230,7 +230,7 @@ fn device_spec(inherited: &[OptionSpec]) -> CommandSpec {
         vec![child(
             CommandId::DeviceList,
             "list",
-            "List attached USB devices, names, iOS versions and pairing state.",
+            "List attached devices, names, iOS versions and pairing state.",
             Vec::new(),
             Vec::new(),
             Vec::new(),

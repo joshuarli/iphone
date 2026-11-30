@@ -38,7 +38,7 @@ fn top_level_help_has_complete_reference_in_a_fixed_order() {
     let root = command::root_spec();
     let text = help::render(&root, &[], false);
     assert!(text.starts_with(
-        "Mirror local music to an iPhone and pull its photos over USB\n\nUsage: iphone [OPTIONS] <COMMAND>\n\nCommon options:\n"
+        "Mirror local music to an iPhone and pull its photos over USB or Wi-Fi\n\nUsage: iphone [OPTIONS] <COMMAND>\n\nCommon options:\n"
     ));
     assert!(at(&text, "Common options:") < at(&text, "Commands:"));
     assert!(at(&text, "Commands:") < at(&text, "Examples:"));
@@ -105,7 +105,7 @@ fn bare_invocation_prints_the_same_help_and_exits_zero() {
     assert!(matches!(parse_args(&["-h"]), Ok(Invocation::Help(path)) if path.is_empty()));
     assert_eq!(code(&[], false), ExitCode::SUCCESS);
     let generated = help::render(&command::root_spec(), &[], false);
-    assert!(generated.starts_with("Mirror local music to an iPhone and pull its photos over USB"));
+    assert!(generated.starts_with("Mirror local music to an iPhone and pull its photos over USB or Wi-Fi"));
 }
 
 #[test]

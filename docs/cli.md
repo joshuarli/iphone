@@ -5,7 +5,7 @@ and exits 0; `-h`/`--help` works at every level before required arguments are
 checked. Help and version print to stdout, usage errors to stderr with exit 2.
 
 ```text
-Mirror local music to an iPhone and pull its photos over USB
+Mirror local music to an iPhone and pull its photos over USB or Wi-Fi
 
 Usage: iphone [OPTIONS] <COMMAND>
 
@@ -19,7 +19,7 @@ Commands:
     Show the active iPhone, or list attached phones.
     Usage: iphone device [OPTIONS] [COMMAND]
       list
-        List attached USB devices, names, iOS versions and pairing state.
+        List attached devices, names, iOS versions and pairing state.
         Usage: iphone device list [OPTIONS]
         Example: iphone device list
     Example: iphone device

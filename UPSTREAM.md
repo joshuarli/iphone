@@ -37,7 +37,7 @@ reimplementation of one observed profile built from standard crypto crates.
 
 | Upstream path | Local path | Substantive adaptation |
 | --- | --- | --- |
-| `idevice/src/usbmuxd/{mod,raw_packet}.rs` | `src/device/usbmuxd.rs` | Synchronous `UnixStream`; kept the 16-byte little-endian header, XML plist version 1, message type 8, `ListDevices`, `ReadPairRecord`, `Connect` and the byte-swapped port. Dropped listener, server, save/delete pair record and network transports. |
+| `idevice/src/usbmuxd/{mod,raw_packet}.rs` | `src/device/usbmuxd.rs` | Synchronous `UnixStream`; kept the 16-byte little-endian header, XML plist version 1, message type 8, `ListDevices`, `ReadPairRecord`, `Connect` and the byte-swapped port. Dropped listener, server and save/delete pair record. Wi-Fi devices are listed by usbmuxd but served over a direct `TcpStream` to the address in `NetworkAddress`, not a usbmuxd `Connect`. |
 | `idevice/src/pairing_file.rs` | `src/device/pairing.rs` | Kept pair-record field parsing and PEM normalization. |
 | `idevice/src/sni.rs` | `src/device/pairing.rs` | The upstream verifier accepts every server certificate. Here the server certificate is pinned to the `DeviceCertificate` from the pair record and real handshake-signature checks are delegated to `WebPkiServerVerifier`. There is no accept-any-certificate helper. |
 | `idevice/src/services/lockdown.rs`, `idevice/src/lib.rs` | `src/device/lockdown.rs`, `src/device/stream.rs` | Kept `GetValue`, `StartSession`, `StopSession`, `StartService`, 4-byte big-endian XML plist framing and TLS with client authentication. SNI remains `Device`. |

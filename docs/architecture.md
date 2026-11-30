@@ -1,10 +1,21 @@
 # Architecture
 
 One binary crate with private modules: `cli` (lexopt parser, schema and help),
-`device` (usbmuxd, pairing, lockdown, AFC, sync lock), `atc` (framing, signing,
-templates, metadata), `catalogue`, `source`, `plan`, `state`, `photos` and
-`engine` (dispatch and Music transaction). Synchronous `std::io` and Unix
-sockets are used throughout.
+`device` (usbmuxd, transport, pairing, lockdown, AFC, sync lock), `atc` (framing,
+signing, templates, metadata), `catalogue`, `source`, `plan`, `state`, `photos`
+and `engine` (dispatch and Music transaction). Synchronous `std::io` is used
+throughout.
+
+## Transport
+
+usbmuxd supplies identity and pair records for USB and Wi-Fi devices alike. A
+USB device's service streams come from a `Connect` on the usbmuxd socket. A
+Wi-Fi device is listed with `ConnectionType = Network` and a `NetworkAddress`
+sockaddr; usbmuxd does not route `Connect` for it, so service streams are opened
+as TCP sockets to that address. Lockdown withholds `UniqueDeviceID` over Wi-Fi
+until a paired session is active, so that session starts before identity is
+read. Both transports share the same lockdown, AFC and ATC protocols, pair
+record and TLS verifier.
 
 ## Observation
 

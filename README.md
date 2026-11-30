@@ -1,14 +1,15 @@
 # iphone
 
-Local USB workflows for one paired iPhone:
+Local USB or Wi-Fi workflows for one paired iPhone:
 
 - `sync music` mirrors a Mac folder into the native **Music** app. The Mac
   folder is authoritative; absent tracks are removed from the phone.
 - `sync photos pull` copies accessible DCIM media into a local archive. The
   phone is read-only; existing archive files are never pruned.
 
-There is no iCloud, Finder automation, companion app, daemon, or photo push in
-this stage.
+USB needs the phone unlocked and trusted. Wi-Fi needs Wi-Fi sync already enabled
+in Finder and the phone on the same network; this tool does not automate Finder.
+There is no iCloud, companion app, daemon, or photo push in this stage.
 
 ## Get it
 
@@ -31,10 +32,11 @@ iphone -d <UDID> sync photos pull "$HOME/Pictures/Archive"
 iphone -d <UDID> sync photos pull "$HOME/Pictures/Archive" --verify
 ```
 
-`device` reports identity, iOS version and pairing state. `device list`
-enumerates attached phones. Every command acts on one phone. `-d`/`--device`
-selects it by UDID before or after a subcommand; without it, one attached phone
-is used and zero or several is an error.
+`device` reports identity, transport and pairing state. `device list`
+enumerates attached phones over USB and Wi-Fi. Every command acts on one phone.
+`-d`/`--device` selects it by UDID before or after a subcommand; without it, one
+attached phone is used and zero or several is an error. When a USB and a Wi-Fi
+phone are both attached, use `-d` to choose.
 
 `sync photos` without `pull` is unsupported. `push` is reserved for the later
 Mac → iPhone stage and is not implemented.

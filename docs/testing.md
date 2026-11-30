@@ -2,10 +2,11 @@
 
 ## Offline
 
-`cargo test` covers signing, plist and wire framing, AFC reads and partial
-writes, catalogue identity and classification, symlink escape, format and tag
-reading, caching, planning, batch bounds, dry-run gating, sync-lock cleanup,
-convergence and socket-pair interruption.
+`cargo test` covers signing, plist and wire framing, network-address parsing,
+USB/Wi-Fi device selection, TCP service streams, AFC reads and partial writes,
+catalogue identity and classification, symlink escape, format and tag reading,
+caching, planning, batch bounds, dry-run gating, sync-lock cleanup, convergence
+and socket-pair interruption.
 
 For photos pull it also covers zero-read unchanged reruns, new and backdated
 resources, versioned replacements, case and Unicode collisions, locally edited
@@ -71,6 +72,24 @@ Still pending: independent native Image Capture hash comparison (a Swift
 ImageCaptureCore probe timed out waiting for a complete catalog and needs user
 authorization), adding a new on-phone photo, and the absent content categories
 listed above.
+
+## Over Wi-Fi
+
+Checked with `iphone device list`, `iphone device` and `sync photos pull` on
+"thanks tim for the nice phone (2)" (iOS 27.2) connected through Finder Wi-Fi
+sync with no USB cable:
+
+- usbmuxd lists the phone as `ConnectionType = Network`; its pairing record is
+  readable and lockdown responds over a direct TCP connection.
+- Lockdown refuses `UniqueDeviceID` until the paired session starts, so identity
+  is read after the session upgrade.
+- `device list` and `device` report the name, iOS version and Wi-Fi transport.
+- A dry run enumerated 1665 DCIM resources (HEIC, JPG, JPEG, PNG, DNG, MOV, AAE
+  sidecars and `.bin`) without creating the destination.
+- A live pull into a scratch directory transferred four files, 4,158,344 bytes,
+  before SIGINT; the temporary file was discarded and completed files were kept.
+
+Music over Wi-Fi has not been exercised on hardware.
 
 ## Known limits
 

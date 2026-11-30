@@ -14,7 +14,7 @@ use self::{
     lockdown::Lockdown,
     pairing::PairRecord,
     stream::Stream,
-    usbmuxd::Usbmuxd,
+    usbmuxd::{Device, Transport, Usbmuxd},
 };
 
 #[derive(Debug, Clone)]
@@ -28,8 +28,22 @@ pub struct DeviceInfo {
 pub struct ConnectedDevice {
     pub info: DeviceInfo,
     record: PairRecord,
-    device_id: u32,
+    device: Device,
     lockdown: Lockdown,
+}
+
+fn select_device(devices: Vec<Device>, device_udid: Option<&str>) -> Result<Device> {
+    match device_udid {
+        Some(udid) => devices
+            .into_iter()
+            .find(|device| device.udid == udid)
+            .with_context(|| format!("no attached device with UDID {udid}")),
+        None => match devices.len() {
+            0 => bail!("no iPhone is attached; connect it over USB or enable Wi-Fi sync, unlock it, and trust this Mac"),
+            1 => Ok(devices.into_iter().next().unwrap()),
+            n => bail!("{n} devices are attached; select one with -d/--device <UDID>"),
+        },
+    }
 }
 
 impl ConnectedDevice {
@@ -37,30 +51,26 @@ impl ConnectedDevice {
     /// every command, including --dry-run.
     pub fn discover(device_udid: Option<&str>) -> Result<Self> {
         let mut mux = Usbmuxd::connect()?;
-        let mut devices = mux.list_devices()?;
-        devices.retain(|device| device.usb);
-        let selected = match device_udid {
-            Some(udid) => devices
-                .into_iter()
-                .find(|device| device.udid == udid)
-                .with_context(|| format!("no attached USB device with UDID {udid}"))?,
-            None => match devices.len() {
-                0 => bail!("no USB iPhone is attached; connect and unlock it, then trust this Mac"),
-                1 => devices.into_iter().next().unwrap(),
-                n => bail!("{n} devices are attached; select one with -d/--device <UDID>"),
-            },
-        };
+        let devices = mux.list_devices()?;
+        let selected = select_device(devices, device_udid)?;
         let record_bytes = mux.pair_record(&selected.udid)?;
         let record = PairRecord::parse(&record_bytes)?;
         if let Some(paired) = &record.udid {
             ensure!(paired == &selected.udid, "pair record UDID disagrees with the attached device");
         }
-        let stream = mux.connect_to_service(selected.device_id, lockdown::LOCKDOWN_PORT)?;
+        let stream = selected.connect(lockdown::LOCKDOWN_PORT)?;
+        let network = matches!(selected.transport, Transport::Network(_));
         let mut lockdown = Lockdown::connect(stream, "iphone");
+        // Wi-Fi lockdown withholds UDID until the paired session is active.
+        if network {
+            lockdown.start_session(&record)?;
+        }
         let info = lockdown.read_info()?;
         ensure!(info.udid == selected.udid, "lockdown UDID changed during discovery");
-        lockdown.start_session(&record)?;
-        Ok(Self { info, record, device_id: selected.device_id, lockdown })
+        if !network {
+            lockdown.start_session(&record)?;
+        }
+        Ok(Self { info, record, device: selected, lockdown })
     }
 
     pub fn udid(&self) -> &str {
@@ -71,10 +81,13 @@ impl ConnectedDevice {
         &self.info
     }
 
+    pub fn transport(&self) -> &Transport {
+        &self.device.transport
+    }
+
     fn open_service(&mut self, service: &str, timeout: Duration) -> Result<Stream> {
         let (port, requires_tls) = self.lockdown.start_service(service)?;
-        let mux = Usbmuxd::connect()?;
-        let plain = mux.connect_to_service(self.device_id, port)?;
+        let plain = self.device.connect(port)?;
         let mut stream = if requires_tls {
             plain.upgrade_to_tls(self.record.client_config()?)?
         } else {
@@ -103,5 +116,55 @@ impl ConnectedDevice {
 
     pub fn escrow_bag(&self) -> Option<&[u8]> {
         self.record.escrow_bag.as_deref()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
+
+    use super::*;
+
+    fn device(udid: &str, transport: Transport) -> Device {
+        Device { device_id: 1, udid: udid.into(), transport }
+    }
+
+    fn network(udid: &str) -> Device {
+        device(
+            udid,
+            Transport::Network(SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::new(10, 0, 1, 4), 0))),
+        )
+    }
+
+    fn usb(udid: &str) -> Device {
+        device(udid, Transport::Usb)
+    }
+
+    #[test]
+    fn selects_a_lone_network_device_without_a_udid() {
+        assert_eq!(select_device(vec![network("net")], None).unwrap().udid, "net");
+    }
+
+    #[test]
+    fn selects_a_lone_usb_device_without_a_udid() {
+        assert_eq!(select_device(vec![usb("usb")], None).unwrap().udid, "usb");
+    }
+
+    #[test]
+    fn requires_a_udid_when_usb_and_network_are_both_attached() {
+        let error = select_device(vec![usb("usb"), network("net")], None).unwrap_err();
+        assert!(error.to_string().contains("-d/--device"), "{error:#}");
+    }
+
+    #[test]
+    fn selects_a_network_device_by_udid() {
+        let devices = vec![usb("usb"), network("net")];
+        assert_eq!(select_device(devices, Some("net")).unwrap().udid, "net");
+    }
+
+    #[test]
+    fn rejects_an_unknown_udid() {
+        let error = select_device(vec![network("net")], Some("missing")).unwrap_err();
+        assert!(error.to_string().contains("missing"), "{error:#}");
     }
 }

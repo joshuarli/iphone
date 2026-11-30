@@ -1,7 +1,7 @@
 # iphone
 
-Local USB workflows: Music mirrors a Mac folder into the phone; photos pull
-copies accessible media from the phone into a local archive. See
+Local USB and Wi-Fi workflows: Music mirrors a Mac folder into the phone; photos
+pull copies accessible media from the phone into a local archive. See
 [README.md](README.md) for use.
 
 Build: `cargo build --release`. Test: `cargo test`. Dependency graph:

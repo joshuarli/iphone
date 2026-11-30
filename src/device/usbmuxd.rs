@@ -1,5 +1,6 @@
 use std::{
     io::{Read, Write},
+    net::{Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, SocketAddrV6, TcpStream},
     os::unix::net::UnixStream,
     time::Duration,
 };
@@ -20,10 +21,62 @@ pub struct Usbmuxd {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Transport {
+    Usb,
+    Network(SocketAddr),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Device {
     pub device_id: u32,
     pub udid: String,
-    pub usb: bool,
+    pub transport: Transport,
+}
+
+impl Device {
+    pub fn connect(&self, port: u16) -> Result<Stream> {
+        match self.transport {
+            Transport::Usb => Usbmuxd::connect()?.connect_to_service(self.device_id, port),
+            Transport::Network(address) => {
+                let address = match address {
+                    SocketAddr::V4(address) => {
+                        SocketAddr::V4(SocketAddrV4::new(*address.ip(), port))
+                    }
+                    SocketAddr::V6(address) => SocketAddr::V6(SocketAddrV6::new(
+                        *address.ip(),
+                        port,
+                        address.flowinfo(),
+                        address.scope_id(),
+                    )),
+                };
+                let socket = TcpStream::connect_timeout(&address, Duration::from_secs(15))
+                    .with_context(|| format!("connecting to {address} over Wi-Fi"))?;
+                socket.set_read_timeout(Some(Duration::from_secs(15)))?;
+                socket.set_write_timeout(Some(Duration::from_secs(15)))?;
+                Ok(Stream::tcp(socket))
+            }
+        }
+    }
+}
+
+fn parse_network_address(data: &[u8]) -> Result<SocketAddr> {
+    ensure!(data.len() >= 2, "truncated usbmuxd NetworkAddress");
+    let length = data[0] as usize;
+    ensure!(length <= data.len(), "usbmuxd NetworkAddress length {length} exceeds field");
+    match data[1] {
+        2 => {
+            ensure!(length >= 8, "truncated usbmuxd IPv4 NetworkAddress");
+            let octets: [u8; 4] = data[4..8].try_into().expect("four address bytes");
+            Ok(SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::from(octets), 0)))
+        }
+        30 => {
+            ensure!(length >= 28, "truncated usbmuxd IPv6 NetworkAddress");
+            let octets: [u8; 16] = data[8..24].try_into().expect("sixteen address bytes");
+            let scope = u32::from_le_bytes(data[24..28].try_into().expect("scope id"));
+            Ok(SocketAddr::V6(SocketAddrV6::new(Ipv6Addr::from(octets), 0, 0, scope)))
+        }
+        family => bail!("unsupported usbmuxd NetworkAddress family {family}"),
+    }
 }
 
 impl Usbmuxd {
@@ -95,11 +148,19 @@ impl Usbmuxd {
                 .and_then(Value::as_string)
                 .context("device has no SerialNumber")?
                 .to_owned();
-            let usb = properties
-                .get("ConnectionType")
-                .and_then(Value::as_string)
-                == Some("USB");
-            devices.push(Device { device_id, udid, usb });
+            let transport = match properties.get("ConnectionType").and_then(Value::as_string) {
+                Some("USB") => Transport::Usb,
+                Some("Network") => {
+                    let address = properties
+                        .get("NetworkAddress")
+                        .and_then(Value::as_data)
+                        .context("network device has no NetworkAddress")?;
+                    Transport::Network(parse_network_address(address)?)
+                }
+                Some(other) => bail!("unsupported device connection type {other}"),
+                None => bail!("device has no ConnectionType"),
+            };
+            devices.push(Device { device_id, udid, transport });
         }
         Ok(devices)
     }
@@ -138,5 +199,72 @@ impl Usbmuxd {
             6 => bail!("unsupported usbmuxd protocol version"),
             other => bail!("unknown usbmuxd Connect error {other}"),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Read, Write};
+
+    use super::*;
+
+    #[test]
+    fn parses_ipv4_network_address() {
+        let sockaddr = [0x10, 0x02, 0x00, 0x00, 10, 0, 1, 4, 0, 0, 0, 0, 0, 0, 0, 0];
+        assert_eq!(
+            parse_network_address(&sockaddr).unwrap(),
+            SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::new(10, 0, 1, 4), 0))
+        );
+    }
+
+    #[test]
+    fn parses_ipv6_network_address_with_scope() {
+        let mut sockaddr = [0u8; 28];
+        sockaddr[0] = 28;
+        sockaddr[1] = 30;
+        sockaddr[8..24].copy_from_slice(&[
+            0xfe, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0xbc, 0xe0, 0x39, 0xff, 0xfe, 0x17, 0xe0, 0x43,
+        ]);
+        sockaddr[24..28].copy_from_slice(&12u32.to_le_bytes());
+        assert_eq!(
+            parse_network_address(&sockaddr).unwrap(),
+            SocketAddr::V6(SocketAddrV6::new(
+                Ipv6Addr::new(0xfe80, 0, 0, 0, 0xbce0, 0x39ff, 0xfe17, 0xe043),
+                0,
+                0,
+                12
+            ))
+        );
+    }
+
+    #[test]
+    fn rejects_malformed_network_address() {
+        assert!(parse_network_address(&[]).is_err());
+        assert!(parse_network_address(&[16, 2, 0, 0, 10]).is_err());
+        assert!(parse_network_address(&[16, 9, 0, 0, 10, 0, 1, 4]).is_err());
+        assert!(parse_network_address(&[28, 30, 0, 0, 0, 0, 0, 0]).is_err());
+    }
+
+    #[test]
+    fn network_device_connects_over_tcp() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let device = Device {
+            device_id: 1,
+            udid: "test-device".into(),
+            transport: Transport::Network(SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0))),
+        };
+        let mut stream = device.connect(port).unwrap();
+        stream.write_all(b"ping").unwrap();
+        stream.flush().unwrap();
+        let (mut server, _) = listener.accept().unwrap();
+        server.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let mut buffer = [0u8; 4];
+        server.read_exact(&mut buffer).unwrap();
+        server.write_all(&buffer).unwrap();
+        let mut reply = [0u8; 4];
+        stream.read_exact(&mut reply).unwrap();
+        assert_eq!(&reply, b"ping");
     }
 }
