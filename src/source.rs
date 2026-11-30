@@ -244,7 +244,8 @@ fn walk(
         } else {
             *files_hashed += 1;
             let digest = hash_file(&path)?;
-            let (view, cover) = read_tags(&path, &extension, &digest)?;
+            let (view, cover) = read_tags(&path, &extension, &digest)
+                .with_context(|| format!("reading tags of {}", path.display()))?;
             (digest, view, Some(cover))
         };
         let format = parse_format(&metadata_view.format)?;
