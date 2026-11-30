@@ -4,12 +4,12 @@ This is the single plan for this repository: all current and future work, and th
 
 ## Status
 
-- State: `active`. Campaign: **USB device control**. Slice in progress: none.
-- Last accepted revision: `8cb8ec4`. Integration branch green: `cargo test` 101 passed, 0 failed; `cargo tree | rg 'tokio|symphonia|ffmpeg'` empty.
-- Baseline warnings (pre-existing, not failures): unused `AtomicBool` in `src/photos/transfer.rs`, unused `error` in `src/photos/pull.rs`, unread `media_anchor` in `src/atc/mod.rs`.
-- Hardware available here: paired iPhone `00008120-00182C5002FB601E` ("Josh's iPhone"), iOS 27.2.1, over USB. `iphone device list` succeeds.
-- Slices red or parked: none. Needs environment is listed in the campaign; it does not hold the campaign open.
-- Next slice: **CTL-1**. Resume prompt: "resume the roadmap".
+- State: `winding down`. Campaign: **USB device control**. Slice in progress: none.
+- Last accepted revision: `696e0de`. Integration branch green: `cargo test` 147 passed, 0 failed; `cargo tree | rg 'tokio|symphonia|ffmpeg'` empty.
+- Accepted slices: CTL-1, CTL-T, CTL-2, CTL-3, CTL-4, CTL-5, CTL-6.
+- Parked: **CTL-7** (HID) — the HID and display-service media services are not advertised on the qualified phone (Developer Mode off, iOS 27.2.1). Retry condition: `iphone settings get developer-mode` reports true and `iphone coredevice probe --json` lists the HID services; then prove the display-session lifecycle before sending input.
+- Hardware qualified here: paired iPhone `00008120-00182C5002FB601E` ("Josh's iPhone"), iOS 27.2.1, over USB. `device list`, `settings get`, bounded `settings set` with restore, `device battery`, `coredevice probe` and `springboard icons` passed on it.
+- Next slice: none locally; the remaining proof is in **Needs environment**. Resume prompt: "resume the roadmap".
 
 ## Charter
 
@@ -25,22 +25,13 @@ This is the single plan for this repository: all current and future work, and th
 
 ## Sequence
 
-1. **CTL-1** · M · **USB device control** · prereqs: none · owns `src/device/lockdown.rs`, `src/settings.rs`, `src/settings/tests.rs`, `src/cli/command.rs`, `src/cli/mod.rs`, `src/cli/parse.rs`, `src/cli/tests.rs`, `docs/cli.md`, `README.md`, `docs/architecture.md`. Domain-aware Lockdown read, capability record, and `settings list --json` / `settings get`. Acceptance: `cargo test settings:: cli::` and `cargo run --quiet -- settings get device-name` on the attached phone.
-2. **CTL-T** · L · **USB device control** · prereqs: none · owns `src/coredevice/**`, `Cargo.toml`, `Cargo.lock`, `UPSTREAM.md`, `THIRD_PARTY_LICENSES-rxctools.txt`, `docs/architecture.md`. Synchronous CoreDeviceProxy tunnel, RSD/RemoteXPC discovery, and a probe command registered by CTL-1's schema. Acceptance: `cargo test coredevice::` and `cargo tree | rg 'tokio|symphonia|ffmpeg'` empty. Disjoint from CTL-1 and CTL-2; may run in parallel with them.
-3. **CTL-2** · M · **USB device control** · prereqs: CTL-1 · owns `src/device/lockdown.rs`, `src/settings.rs`, `src/settings/tests.rs`, `src/cli/command.rs`, `src/cli/mod.rs`, `src/cli/parse.rs`, `src/cli/tests.rs`, `docs/cli.md`, `README.md`, `docs/architecture.md`. Device rename and selected Lockdown writes with readback and restore. Acceptance: `cargo test settings:: cli::` and the hardware rename/readback/restore transcript in Acceptance.
-4. **CTL-3** · M · **USB device control** · prereqs: CTL-1 · owns `src/device/diagnostics.rs`, `src/device/diagnostics/tests.rs`, `src/device/mod.rs`, `src/cli/*`, `docs/cli.md`, `README.md`. Diagnostics Relay read client: GasGauge, IORegistry, MobileGestalt, WiFi; power requests in the client only. Acceptance: `cargo test device::diagnostics:: cli::` and `cargo run --quiet -- device battery --json` on the attached phone.
-5. **CTL-4** · L · **USB device control** · prereqs: CTL-T, CTL-1 · owns `src/coredevice/configuration.rs`, `src/coredevice/configuration/tests.rs`, `src/settings.rs`, `src/cli/*`, `docs/cli.md`, `README.md`, `docs/architecture.md`. CoreDevice configuration controls with capability records and readback where a getter exists. Acceptance: `cargo test coredevice::configuration:: settings:: cli::` and the hardware readback transcript in Acceptance.
-6. **CTL-5** · M · **USB device control** · prereqs: CTL-T · owns `src/coredevice/screenshot.rs`, `src/coredevice/pasteboard.rs`, `src/coredevice/app.rs`, `src/coredevice/orientation.rs`, `src/coredevice/springboard.rs`, their `tests.rs`, `src/cli/*`, `docs/cli.md`, `README.md`. Screenshot, clipboard, app list/launch, orientation state, and read-only SpringBoard layout inspection. Acceptance: `cargo test coredevice:: cli::` and the hardware command transcripts in Acceptance.
-7. **CTL-6** · M · **USB device control** · prereqs: CTL-5 · owns `src/coredevice/shortcuts.rs`, `src/coredevice/shortcuts/tests.rs`, `src/cli/*`, `docs/cli.md`, `README.md`. Shortcuts URL-launch bridge with observable completion. Acceptance: `cargo test coredevice::shortcuts:: cli::` and the hardware launch/result transcript in Acceptance. Park after three attempts if completion cannot be observed.
-8. **CTL-7** · L · **USB device control** · prereqs: CTL-T, CTL-5 · owns `src/coredevice/hid/**`, `src/cli/*`, `docs/cli.md`, `README.md`, `docs/architecture.md`. HID input with display-session lifecycle and observable verification. Acceptance: `cargo test coredevice::hid:: cli::` and the hardware session/teardown transcript in Acceptance.
-
-All items except the CTL-T/CTL-1/CTL-2 group share `src/cli/command.rs`, `src/cli/tests.rs`, `docs/cli.md`, `README.md`, and `Cargo.toml`; they run **serially**. CTL-T is disjoint from CTL-1 and CTL-2 and may run in parallel with them; its CLI surface is registered by those items first.
+No ready items remain locally. CTL-7 is parked on **Status** with its retry condition; it re-enters Sequence when that condition holds. Every accepted slice ended on its acceptance command and the narrowest affected suite on the integrated tree. CTL-T was disjoint from CTL-1 and CTL-2 and ran alongside them; all other slices shared the CLI schema and ran serially.
 
 ## USB device control
 
 **Goal:** make `iphone` a capable local device-control CLI: inspect settings and device state, perform a small set of reversible settings writes, capture the screen, read and write the clipboard, launch apps and shortcuts, and ultimately drive input over USB — with each capability marked by what is actually verified rather than what was merely encoded.
 
-**State:** `ready`.
+**State:** `parked` — HID needs a service the qualified phone does not advertise.
 
 ### Decisions
 
@@ -59,7 +50,7 @@ All items except the CTL-T/CTL-1/CTL-2 group share `src/cli/command.rs`, `src/cl
 ### Baseline
 
 - `cargo test`: 101 passed, 0 failed in 7.05 s wall (test time 0.39 s). `cargo tree | rg 'tokio|symphonia|ffmpeg'`: empty.
-- Known pre-existing compiler warnings listed in **Status**; they are not sliced here unless a touched file makes them egregious.
+- Known pre-existing compiler warnings at the baseline: unused `AtomicBool` in `src/photos/transfer.rs`, unused `error` in `src/photos/pull.rs`, unread `media_anchor` in `src/atc/mod.rs`. Not sliced here.
 - `iphone device list` on the attached phone succeeds and reports iOS 27.2.1.
 
 ### Acceptance
@@ -78,7 +69,8 @@ All items except the CTL-T/CTL-1/CTL-2 group share `src/cli/command.rs`, `src/cl
 - Human visual check that a changed appearance, color filter, text size, or Reduce Motion looks right on the device. Command: `iphone settings set appearance dark` then look at the phone.
 - Personalized Developer Disk Image mounting and Developer Mode enablement (on-device restart and confirmation, possibly Apple's signing service). Record service availability, Developer Mode, mounted-image state, lock state, and exact iOS build before a CoreDevice qualification claim. Observed on 2026-11-29: `DeveloperModeStatus` was false and RSD advertised neither `com.apple.coredevice.configuration`, `com.apple.coredevice.screencaptureservice`, `com.apple.coredevice.pasteboardservice`, `com.apple.coredevice.appservice` nor `com.apple.coredevice.devicecontrol`, so CTL-4/5/6/7 effect proofs are blocked here. Re-run `iphone settings get developer-mode` and `iphone coredevice probe --json` after setup; then `iphone settings set appearance dark`, `iphone screenshot screen.png`, `iphone clipboard set copied` and `iphone clipboard get`. The Shortcuts bridge needs an installed shortcut named by the operator before its launch can be observed.
 - Xcode Device Hub interaction under daily use: camera/microphone conflict, Phone or FaceTime interruption. Not available to this CLI's offline tests.
-- A locally installed shortcut suitable for the launch spike; if none is installed, CTL-6 parks with that cause.
+- HID effect proof for CTL-7: with Developer Mode enabled, open the display-service media session, send one bounded input event through `com.apple.coredevice.hid.universalhidservice`, verify an observable change, and tear the session down on both success and error. The command for a retry is `iphone coredevice probe --json`, then a HID command once the service is advertised.
+- A locally installed shortcut suitable for the launch spike; if none is installed, the Shortcuts effect proof stays open.
 - iOS versions other than 27.2.1; no other device is attached here.
 
 ### Execution boundary and non-goals
