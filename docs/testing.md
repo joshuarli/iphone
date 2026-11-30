@@ -104,6 +104,14 @@ TCP. That shows the recording above was not reproducing at that time and that
 discovery no longer depends on `ListDevices`; it does not close the reliability
 campaign. See [docs/roadmap.md](roadmap.md#wi-fi-reliability).
 
+With the phone unlocked, `coredevice probe --json` also succeeded over the same
+direct Wi-Fi Lockdown connection and returned the RSD service map. A settings
+read through CoreDevice and a screenshot did not qualify: `settings get
+developer-mode` returned false and RSD did not advertise
+`com.apple.coredevice.configuration` or
+`com.apple.coredevice.screencaptureservice`. A Lockdown settings read
+(`settings get device-name`) did succeed over Wi-Fi.
+
 A full live pull then ran on that direct connection with `usbmuxd` still empty:
 `sync photos pull /Volumes/UNTITLED/iphone-photos --verify` wrote 1665 files and
 4,929,662,421 bytes in 764.66 s with zero failures and zero conflicts. The
