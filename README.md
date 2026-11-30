@@ -9,8 +9,8 @@ Local USB or Wi-Fi workflows for one paired iPhone:
 - `settings list`, `settings get` and `settings set` report declared settings
   and what the attached phone actually reports: a missing getter is not a
   value, and a write is verified by reading it back in a fresh Lockdown session.
-- `coredevice probe` opens a command-scoped USB tunnel and lists the services
-  the phone advertises through RSD.
+- `coredevice probe` opens a command-scoped tunnel over the paired connection
+  and lists the services the phone advertises through RSD.
 - `device battery` reports the phone's gas-gauge dictionary without inventing
   fields the device did not send.
 - `springboard icons` reads the home-screen layout; it never writes it.

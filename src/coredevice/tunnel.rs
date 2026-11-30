@@ -271,9 +271,15 @@ pub fn open<S: ProxySource>(source: &mut S) -> Result<OwnTunnel> {
     stream.flush()?;
     let params = parse_cdtunnel_response(&mut stream)?;
     let (tls, socket) = stream.into_tls_parts()?;
-    let socket = {
-        socket.set_nonblocking(true)?;
-        MioSock::Unix(mio::net::UnixStream::from_std(socket))
+    let socket = match socket {
+        crate::device::stream::Socket::Unix(socket) => {
+            socket.set_nonblocking(true)?;
+            MioSock::Unix(mio::net::UnixStream::from_std(socket))
+        }
+        crate::device::stream::Socket::Tcp(socket) => {
+            socket.set_nonblocking(true)?;
+            MioSock::Tcp(MioTcp::from_std(socket))
+        }
     };
     let mut link = Link { tls, socket, plaintext: Vec::new() };
     link.tls.set_buffer_limit(None);

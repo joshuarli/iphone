@@ -79,7 +79,7 @@ impl Stream {
         matches!(self, Self::Tls(_))
     }
 
-    pub fn into_tls_parts(self) -> Result<(rustls::ClientConnection, UnixStream)> {
+    pub fn into_tls_parts(self) -> Result<(rustls::ClientConnection, Socket)> {
         let Self::Tls(stream) = self else {
             bail!("CoreDeviceProxy requires a TLS stream");
         };

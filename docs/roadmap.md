@@ -76,7 +76,7 @@ No ready items remain locally. CTL-7 is parked on **Status** with its retry cond
 ### Execution boundary and non-goals
 
 - Authorized: local code, tests, and docs; read-only probing on the attached phone; the bounded reversible writes described in the owner decision; screenshot and clipboard reads; app launch; HID input inside a display session.
-- Forbidden: pushing; system preference-file editing through AFC or CoreDevice file services; configuration-profile or `.mobileconfig` installation; wallpaper writes; firmware or developer-image mounting through Apple's signing service; power requests from the CLI; linking Tokio; installing a custom companion app; network/Wi-Fi transports; a daemon or host TUN interface.
+- Forbidden: pushing; system preference-file editing through AFC or CoreDevice file services; configuration-profile or `.mobileconfig` installation; wallpaper writes; firmware or developer-image mounting through Apple's signing service; power requests from the CLI; linking Tokio; installing a custom companion app; adding a second Wi-Fi transport (the existing paired USB/Wi-Fi transport is retained); a daemon or host TUN interface.
 - Non-goals with reasons: direct setters for brightness, volume, Focus, Wi-Fi radio, Bluetooth, and charging (no implementation evidence in the inspected configuration client); "Button Shapes" from the layout-debug borders action (it is a debug overlay); live screen mirroring and a video decoder (a later milestone); photos push and Music changes unrelated to the named baseline tickets.
 
 ### Reference
