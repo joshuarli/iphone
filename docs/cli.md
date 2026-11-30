@@ -225,9 +225,10 @@ options cluster, so `-hd` prints the top-level help. `ABC123`, `~/Music` and
 When `usbmuxd` lists no device, set `IPHONE_DEVICE_HOST` to the phone's Bonjour
 hostname or IP address and pass `-d <UDID>`. The tool reads that UDID's saved
 pair record through `usbmuxd` and opens Lockdown over direct TCP, so discovery
-no longer depends on `ListDevices`. It accepts a bare address, an address with
-a port, or a `.local` name, and prefers IPv4 when the name resolves to both
-families. Without the variable, discovery keeps using the `usbmuxd` list.
+no longer depends on `ListDevices`. It accepts an IP address or a `.local` name
+and prefers IPv4 when the name resolves to both families. Lockdown supplies the
+service port; a port in the value is ignored. Without the variable, discovery
+keeps using the `usbmuxd` list.
 
 `iphone --version` (also `-V`) prints `iphone <version> (git <short-sha>)`. The SHA is
 embedded at build time from git; builds without a git checkout must set

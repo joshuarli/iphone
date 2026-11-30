@@ -87,8 +87,8 @@ MOV videos, copied from the paired iPhone into a durable archive on
 - **WIFI-2 — direct endpoint selection (IMS-5, P1, accepted).** With
   `IPHONE_DEVICE_HOST` set, a known UDID reads that UDID's stored pair record
   through `usbmuxd` and opens Lockdown over a hostname or IP without calling
-  `ListDevices`. The resolver accepts a bare address, an address with a port or
-  a `.local` name and prefers IPv4. Acceptance: `iphone -d <UDID> device`
+  `ListDevices`. The resolver accepts an IP address or a `.local` name and
+  prefers IPv4; Lockdown supplies every service port. Acceptance: `iphone -d <UDID> device`
   succeeded with `iphone device list` reporting no devices. Bonjour matching
   through `_apple-mobdev2._tcp` with authentication-tag filtering remains
   deferred: the hostname is supplied by the owner instead of discovered.
