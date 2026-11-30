@@ -96,7 +96,9 @@ fn record(slot: &Mutex<Option<String>>, reason: impl Into<String>) {
 }
 
 /// Owns the worker that answers Marco until the command ends. Dropping it
-/// stops the worker and joins it before the service stream can be reused.
+/// stops the worker, joins it and records any panic before the service stream
+/// can be reused.
+#[derive(Debug)]
 pub struct Heartbeat {
     stop: Arc<AtomicBool>,
     lost: Arc<Mutex<Option<String>>>,
@@ -105,7 +107,10 @@ pub struct Heartbeat {
 
 impl Heartbeat {
     pub fn lost(&self) -> Option<String> {
-        self.lost.lock().ok().and_then(|guard| guard.clone())
+        match self.lost.lock() {
+            Ok(guard) => guard.clone(),
+            Err(_) => Some("heartbeat state was poisoned".to_owned()),
+        }
     }
 }
 
@@ -113,7 +118,9 @@ impl Drop for Heartbeat {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
         if let Some(worker) = self.worker.take() {
-            let _ = worker.join();
+            if worker.join().is_err() {
+                record(&self.lost, "heartbeat worker panicked");
+            }
         }
     }
 }
@@ -244,20 +251,49 @@ mod tests {
         assert!(parse(&frame(message).unwrap()[4..]).is_err());
     }
 
+    struct OwnedPeer {
+        stop: Arc<AtomicBool>,
+        worker: Option<JoinHandle<()>>,
+    }
+
+    impl OwnedPeer {
+        fn spawn(body: impl FnOnce(TcpStream, Arc<AtomicBool>) + Send + 'static) -> (Self, std::net::SocketAddr) {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let address = listener.local_addr().unwrap();
+            let stop = Arc::new(AtomicBool::new(false));
+            let peer_stop = Arc::clone(&stop);
+            let worker = thread::Builder::new()
+                .name("iphone-heartbeat-peer".to_owned())
+                .spawn(move || {
+                    let (socket, _) = listener.accept().unwrap();
+                    body(socket, peer_stop);
+                })
+                .unwrap();
+            (Self { stop, worker: Some(worker) }, address)
+        }
+    }
+
+    impl Drop for OwnedPeer {
+        fn drop(&mut self) {
+            self.stop.store(true, Ordering::Relaxed);
+            if let Some(worker) = self.worker.take() {
+                let _ = worker.join();
+            }
+        }
+    }
+
     #[test]
     fn answers_repeated_marco_and_stops_cleanly() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = listener.local_addr().unwrap();
         let (done, received) = std::sync::mpsc::channel();
-        let peer = thread::spawn(move || {
-            let (mut socket, _) = listener.accept().unwrap();
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        let (_peer, address) = OwnedPeer::spawn(move |mut socket, stop| {
             socket.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
             for _ in 0..2 {
                 socket.write_all(&marco(2)).unwrap();
                 assert_eq!(read_reply(&mut socket), "Polo");
             }
             done.send(()).unwrap();
-            thread::sleep(Duration::from_millis(1500));
+            while !stop.load(Ordering::Relaxed) && released.recv_timeout(Duration::from_millis(20)).is_err() {}
         });
         let client = TcpStream::connect(address).unwrap();
         let heartbeat = start(Stream::tcp(client)).unwrap();
@@ -265,19 +301,17 @@ mod tests {
         received.recv_timeout(Duration::from_secs(5)).unwrap();
         assert!(heartbeat.lost().is_none());
         drop(heartbeat);
-        peer.join().unwrap();
+        release.send(()).unwrap();
     }
 
     #[test]
     fn reports_a_sleepy_device() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = listener.local_addr().unwrap();
-        let peer = thread::spawn(move || {
-            let (mut socket, _) = listener.accept().unwrap();
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        let (_peer, address) = OwnedPeer::spawn(move |mut socket, stop| {
             socket.write_all(&marco(2)).unwrap();
             assert_eq!(read_reply(&mut socket), "Polo");
             socket.write_all(&sleepy()).unwrap();
-            thread::sleep(Duration::from_millis(1500));
+            while !stop.load(Ordering::Relaxed) && released.recv_timeout(Duration::from_millis(20)).is_err() {}
         });
         let client = TcpStream::connect(address).unwrap();
         let heartbeat = start(Stream::tcp(client)).unwrap();
@@ -286,6 +320,6 @@ mod tests {
             thread::sleep(Duration::from_millis(20));
         }
         assert_eq!(heartbeat.lost().as_deref(), Some("device sent SleepyTime"));
-        peer.join().unwrap();
+        release.send(()).unwrap();
     }
 }

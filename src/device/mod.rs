@@ -9,7 +9,10 @@ pub mod stream;
 pub mod sync_lock;
 pub mod usbmuxd;
 
-use std::time::Duration;
+use std::{
+    net::{IpAddr, SocketAddr, ToSocketAddrs},
+    time::Duration,
+};
 
 use anyhow::{Context, Result, bail, ensure};
 
@@ -37,6 +40,22 @@ pub struct ConnectedDevice {
     heartbeat: Option<heartbeat::Heartbeat>,
 }
 
+fn resolve_endpoint(host: &str) -> Result<SocketAddr> {
+    if let Ok(address) = host.parse::<SocketAddr>() {
+        return Ok(address);
+    }
+    if let Ok(ip) = host.parse::<IpAddr>() {
+        return Ok(SocketAddr::new(ip, 0));
+    }
+    let addresses: Vec<SocketAddr> = format!("{host}:0").to_socket_addrs()?.collect();
+    addresses
+        .iter()
+        .find(|address| address.is_ipv4())
+        .copied()
+        .or_else(|| addresses.first().copied())
+        .with_context(|| format!("{host} did not resolve to an address"))
+}
+
 fn select_device(devices: Vec<Device>, device_udid: Option<&str>) -> Result<Device> {
     match device_udid {
         Some(udid) => devices
@@ -56,9 +75,27 @@ impl ConnectedDevice {
     /// every command, including --dry-run.
     pub fn discover(device_udid: Option<&str>) -> Result<Self> {
         let mut mux = Usbmuxd::connect()?;
-        let devices = mux.list_devices()?;
-        let selected = select_device(devices, device_udid)?;
-        let record_bytes = mux.pair_record(&selected.udid)?;
+        let (selected, record_bytes) = match std::env::var("IPHONE_DEVICE_HOST") {
+            Ok(host) => {
+                let udid = device_udid.context(
+                    "IPHONE_DEVICE_HOST selects one phone; pass -d/--device <UDID>",
+                )?;
+                let endpoint = resolve_endpoint(&host)?;
+                let record = mux.pair_record(udid)?;
+                let device = Device {
+                    device_id: 0,
+                    udid: udid.to_owned(),
+                    transport: Transport::Network(endpoint),
+                };
+                (device, record)
+            }
+            Err(_) => {
+                let devices = mux.list_devices()?;
+                let selected = select_device(devices, device_udid)?;
+                let record = mux.pair_record(&selected.udid)?;
+                (selected, record)
+            }
+        };
         let record = PairRecord::parse(&record_bytes)?;
         if let Some(paired) = &record.udid {
             ensure!(paired == &selected.udid, "pair record UDID disagrees with the attached device");
@@ -221,5 +258,28 @@ mod tests {
     fn rejects_an_unknown_udid() {
         let error = select_device(vec![network("net")], Some("missing")).unwrap_err();
         assert!(error.to_string().contains("missing"), "{error:#}");
+    }
+
+    #[test]
+    fn resolves_a_numeric_direct_endpoint() {
+        assert_eq!(
+            resolve_endpoint("10.0.1.4").unwrap(),
+            SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::new(10, 0, 1, 4), 0))
+        );
+        assert_eq!(
+            resolve_endpoint("10.0.1.4:62078").unwrap(),
+            SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::new(10, 0, 1, 4), 62078))
+        );
+    }
+
+    #[test]
+    fn prefers_ipv4_for_a_direct_host() {
+        let address = resolve_endpoint("localhost").unwrap();
+        assert!(address.is_ipv4(), "{address}");
+    }
+
+    #[test]
+    fn rejects_an_endpoint_that_does_not_resolve() {
+        assert!(resolve_endpoint("").is_err());
     }
 }

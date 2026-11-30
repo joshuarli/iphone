@@ -20,15 +20,6 @@ Next: 10
 - **Fix with:** reference-parity
 - **Effort:** M
 
-### IMS-5 · P1 · Discovery exits when usbmuxd lists no device
-
-- **Area:** Wi-Fi discovery
-- **Where:** src/device/mod.rs:55-77
-- **Problem:** ConnectedDevice::discover() bails when Usbmuxd::list_devices() is empty even though the phone advertises _apple-mobdev2._tcp and answers lockdown over direct TCP. This is a separate dependency from service lifetime and blocks known-paired phones.
-- **Recommendation:** Add a direct endpoint selector that takes a known UDID plus hostname or IP, reads that UDID's stored pair record, authenticates lockdown and verifies the UDID. Add Bonjour matching with authentication-tag filtering and authenticated identity verification.
-- **Fix with:** reference-parity
-- **Effort:** L
-
 ### IMS-6 · P1 · Heartbeat loss and connection stages are invisible
 
 - **Area:** diagnostics
