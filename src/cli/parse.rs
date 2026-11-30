@@ -235,6 +235,28 @@ fn build_cli(root: &CommandSpec, state: &ParseState) -> Result<Cli, ParseError> 
                 },
             }
         }
+        CommandId::SettingsSet => {
+            let mut positionals = state.positionals.iter();
+            let key = utf8(
+                positionals.next().expect("key is required"),
+                "KEY",
+                leaf,
+                state,
+            )?;
+            let value = utf8(
+                positionals.next().expect("value is required"),
+                "VALUE",
+                leaf,
+                state,
+            )?;
+            Command::Settings {
+                action: SettingsAction::Set {
+                    key,
+                    value,
+                    json: state.flags.contains(&OptionId::Json),
+                },
+            }
+        }
         CommandId::Sync => unreachable!("sync requires a nested command"),
         CommandId::SyncMusic => {
             let source = utf8(

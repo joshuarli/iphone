@@ -20,6 +20,7 @@ pub enum CommandId {
     Settings,
     SettingsList,
     SettingsGet,
+    SettingsSet,
     Sync,
     SyncMusic,
     SyncPhotos,
@@ -76,6 +77,7 @@ const DEVICE_LIST_EXAMPLES: &[&str] = &["iphone device list"];
 const SETTINGS_EXAMPLES: &[&str] = &["iphone settings list --json"];
 const SETTINGS_LIST_EXAMPLES: &[&str] = &["iphone settings list --json"];
 const SETTINGS_GET_EXAMPLES: &[&str] = &["iphone settings get device-name"];
+const SETTINGS_SET_EXAMPLES: &[&str] = &["iphone settings set device-name Joshua-iPhone"];
 const SYNC_EXAMPLES: &[&str] = &["iphone sync music ~/Music --dry-run"];
 const MUSIC_EXAMPLES: &[&str] = &[
     "iphone -d ABC123 sync music ~/Music --dry-run",
@@ -291,6 +293,26 @@ fn settings_spec(inherited: &[OptionSpec]) -> CommandSpec {
                 vec![positional("KEY", true, "declared setting to read")],
                 Vec::new(),
                 SETTINGS_GET_EXAMPLES,
+                false,
+                &nested,
+            ),
+            child(
+                CommandId::SettingsSet,
+                "set",
+                "Write one declared setting and read it back.",
+                vec![flag(
+                    OptionId::Json,
+                    None,
+                    "json",
+                    "print the write outcome as JSON",
+                    false,
+                )],
+                vec![
+                    positional("KEY", true, "declared setting to write"),
+                    positional("VALUE", true, "value to write"),
+                ],
+                Vec::new(),
+                SETTINGS_SET_EXAMPLES,
                 false,
                 &nested,
             ),

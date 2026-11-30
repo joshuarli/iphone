@@ -49,6 +49,7 @@ fn top_level_help_has_complete_reference_in_a_fixed_order() {
         "  settings\n",
         "      list\n",
         "      get\n",
+        "      set\n",
         "  sync\n",
         "      music\n",
         "      photos\n",
@@ -60,7 +61,7 @@ fn top_level_help_has_complete_reference_in_a_fixed_order() {
         assert!(found > last, "out of order: {block:?}");
         last = found;
     }
-    for spelling in ["-h, --help", "-d, --device <UDID>", "--version", "--json", "--dry-run", "--verify", "--allow-empty", "<SOURCE>", "<DESTINATION>", "<KEY>", "(required)"] {
+    for spelling in ["-h, --help", "-d, --device <UDID>", "--version", "--json", "--dry-run", "--verify", "--allow-empty", "<SOURCE>", "<DESTINATION>", "<KEY>", "<VALUE>", "(required)"] {
         assert!(text.contains(spelling), "missing {spelling:?}");
     }
     assert_eq!(text.matches("--device <UDID>").count(), 1, "inherited options must appear once");
@@ -225,6 +226,24 @@ fn settings_commands_parse_with_json_and_a_key() {
 }
 
 #[test]
+fn settings_set_parses_key_and_value() {
+    let Invocation::Run(Cli { command, .. }) =
+        parse_args(&["settings", "set", "device-name", "Joshua's iPhone", "--json"]).unwrap()
+    else {
+        panic!("expected settings set");
+    };
+    match command {
+        Command::Settings { action: SettingsAction::Set { key, value, json } } => {
+            assert_eq!(key, "device-name");
+            assert_eq!(value, "Joshua's iPhone");
+            assert!(json);
+        }
+        _ => panic!("expected settings set"),
+    }
+    assert!(parse_args(&["settings", "set", "device-name"]).is_err());
+}
+
+#[test]
 fn equals_forms_short_clusters_and_double_dash_work() {
     let Invocation::Run(Cli { device, .. }) =
         parse_args(&["--device=ABC123", "sync", "music", "/Music"]).expect("equals form parses")
@@ -344,7 +363,7 @@ fn metadata_is_complete_and_collision_free() {
     }
     for id in [
         CommandId::Root, CommandId::Device, CommandId::DeviceList, CommandId::Settings,
-        CommandId::SettingsList, CommandId::SettingsGet, CommandId::Sync,
+        CommandId::SettingsList, CommandId::SettingsGet, CommandId::SettingsSet, CommandId::Sync,
         CommandId::SyncMusic, CommandId::SyncPhotos, CommandId::SyncPhotosPull,
     ] {
         assert!(command_ids.contains(&id), "{id:?} is missing from the schema");

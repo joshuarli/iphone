@@ -38,6 +38,7 @@ pub enum DeviceAction {
 pub enum SettingsAction {
     List { json: bool },
     Get { key: String, json: bool },
+    Set { key: String, value: String, json: bool },
 }
 
 #[derive(Debug)]

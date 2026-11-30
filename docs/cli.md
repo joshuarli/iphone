@@ -40,6 +40,15 @@ Commands:
         Options:
           --json  print the value as JSON
         Example: iphone settings get device-name
+      set
+        Write one declared setting and read it back.
+        Usage: iphone settings set [OPTIONS] <KEY> <VALUE>
+        Arguments:
+          <KEY>  declared setting to write (required)
+          <VALUE>  value to write (required)
+        Options:
+          --json  print the write outcome as JSON
+        Example: iphone settings set device-name Joshua-iPhone
     Example: iphone settings list --json
   sync
     Sync a media kind with the selected phone.
@@ -76,6 +85,7 @@ Examples:
   iphone settings list --json
   iphone settings list --json
   iphone settings get device-name
+  iphone settings set device-name Joshua-iPhone
   iphone sync music ~/Music --dry-run
   iphone -d ABC123 sync music ~/Music --dry-run
   iphone -d ABC123 sync music ~/Music

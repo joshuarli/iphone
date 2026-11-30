@@ -62,6 +62,7 @@ pub fn run(cli: Cli) -> Result<(), AppError> {
         Command::Settings { action } => match action {
             SettingsAction::List { json } => settings_list(device, json),
             SettingsAction::Get { key, json } => settings_get(device, &key, json),
+            SettingsAction::Set { key, value, json } => settings_set(device, &key, &value, json),
         },
         Command::Sync { target } => match target {
             SyncTarget::Music { source, dry_run, verify, allow_empty } => {
@@ -140,6 +141,36 @@ fn settings_get(device_udid: Option<&str>, key: &str, json: bool) -> Result<(), 
             serde_json::Value::String(text) => println!("{text}"),
             other => println!("{other}"),
         }
+    }
+    Ok(())
+}
+
+fn settings_set(device_udid: Option<&str>, key: &str, value: &str, json: bool) -> Result<(), AppError> {
+    let Some(definition) = crate::settings::definition(key) else {
+        return Err(AppError::new(2, anyhow::anyhow!("unknown setting '{key}'")));
+    };
+    if !definition.write_evidence {
+        return Err(AppError::new(2, anyhow::anyhow!("{} is read-only", key)));
+    }
+    let outcome = {
+        let mut writer = ConnectedDevice::discover(device_udid).map_err(|e| AppError::new(3, e))?;
+        let mut verifier = ConnectedDevice::discover(device_udid).map_err(|e| AppError::new(3, e))?;
+        crate::settings::apply(key, value, writer.lockdown(), verifier.lockdown())
+            .map_err(|e| AppError::new(3, e))?
+    };
+    if json {
+        println!("{}", serde_json::to_string_pretty(&outcome).map_err(|e| AppError::new(1, e))?);
+    } else {
+        println!("{}\toriginal: {}", outcome.id, outcome.original);
+        println!("{}\trequested: {}", outcome.id, outcome.requested);
+        println!("{}\tobserved: {}", outcome.id, outcome.observed);
+        println!("{}\tverified: {}", outcome.id, outcome.verified);
+        if let Some(note) = &outcome.note {
+            println!("{}\t{note}", outcome.id);
+        }
+    }
+    if outcome.applied && !outcome.verified {
+        return Err(AppError::new(5, anyhow::anyhow!("{} was written but readback differs", key)));
     }
     Ok(())
 }

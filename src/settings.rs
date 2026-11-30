@@ -3,7 +3,7 @@
 //! A capability never claims more than was observed: a missing value is not a
 //! value, and a sent write is not a verified result.
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use plist::Value;
 
 use crate::device::lockdown::Lockdown;
@@ -121,7 +121,7 @@ impl Capability {
             implemented: definition.transport == Transport::Lockdown,
             available_on_this_phone: false,
             readable: false,
-            writable: false,
+            writable: definition.write_evidence,
             verified: false,
             value: serde_json::Value::Null,
             note: None,
@@ -182,6 +182,84 @@ pub fn read<S: LockdownValues>(id: &str, source: &mut S) -> Result<serde_json::V
         ValueOutcome::Missing => bail!("{} has no value on this phone", definition.id),
         ValueOutcome::Rejected(reason) => bail!("the device rejected reading {}: {reason}", definition.id),
     }
+}
+
+pub fn read_raw<S: LockdownValues>(id: &str, source: &mut S) -> Result<Value> {
+    let definition = definition(id).with_context(|| format!("unknown setting '{id}'"))?;
+    ensure_lockdown(definition)?;
+    match source
+        .read(definition.key, definition.domain)
+        .with_context(|| format!("reading {}", definition.id))?
+    {
+        ValueOutcome::Value(value) => Ok(value),
+        ValueOutcome::Missing => bail!("{} has no value on this phone", definition.id),
+        ValueOutcome::Rejected(reason) => bail!("the device rejected reading {}: {reason}", definition.id),
+    }
+}
+
+fn coerce_value(definition: &Definition, value: Value) -> Value {
+    if matches!(definition.id, "assistive-touch" | "voiceover" | "display-inversion")
+        && let Value::Boolean(enabled) = value
+    {
+        return Value::Integer(i64::from(enabled).into());
+    }
+    value
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct WriteOutcome {
+    pub id: String,
+    pub original: serde_json::Value,
+    pub requested: serde_json::Value,
+    pub observed: serde_json::Value,
+    pub applied: bool,
+    pub verified: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+pub fn apply<S: LockdownValues, V: LockdownValues>(
+    id: &str,
+    text: &str,
+    writer: &mut S,
+    verifier: &mut V,
+) -> Result<WriteOutcome> {
+    let definition = definition(id).with_context(|| format!("unknown setting '{id}'"))?;
+    ensure_lockdown(definition)?;
+    ensure!(definition.write_evidence, "{} has no write path", definition.id);
+    let original = read_raw(id, writer)?;
+    let requested = coerce_value(definition, parse_value(text)?);
+    let observed_original = value_to_json(&original);
+    let requested_json = value_to_json(&requested);
+    if original == requested {
+        return Ok(WriteOutcome {
+            id: definition.id.to_owned(),
+            original: observed_original.clone(),
+            requested: requested_json,
+            observed: observed_original,
+            applied: false,
+            verified: true,
+            note: Some("already at the requested value; no write sent".to_owned()),
+        });
+    }
+
+    writer.write(definition.key, definition.domain, requested.clone())?;
+    let observed_value = read_raw(id, verifier)?;
+    let observed = value_to_json(&observed_value);
+    let verified = observed_value == requested;
+    Ok(WriteOutcome {
+        id: definition.id.to_owned(),
+        original: observed_original,
+        requested: requested_json,
+        observed: observed.clone(),
+        applied: true,
+        verified,
+        note: if verified {
+            None
+        } else {
+            Some("the device accepted the write but readback differs".to_owned())
+        },
+    })
 }
 
 pub fn parse_value(text: &str) -> Result<Value> {
