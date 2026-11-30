@@ -10,6 +10,7 @@ This is the single plan for this repository: all current and future work, and th
 - Parked: **app list** (CTL-5 remainder) — `com.apple.coredevice.feature.listapps` acknowledges the request but sends no reply on the 60 s read; retry when XPC side-channel streams are handled. **Shortcuts completion** — launch is accepted and reports a process token, but no installed shortcut with a known name is available to prove the effect.
 - Hardware qualified here: paired iPhone `00008120-00182C5002FB601E` ("Josh's iPhone"), iOS 27.2.1, over USB for CTL with Developer Mode enabled and the developer disk image mounted; paired iPhone `00008101-000D501E22D8001E` ("thanks tim for the nice phone (2)"), iOS 27.2, over Wi-Fi for WI-FI-1. On the latter, `device list`, `device`, a 1665-resource dry run and a four-file live pull (4,158,344 bytes) with clean SIGINT passed before the sync session ended. On the former, `settings get/set` with readback and restore, `device battery`, `coredevice probe`, `screenshot`, `clipboard set/get`, `app launch`, `orientation rotate`, `springboard icons`, `shortcuts run` (launch only) and `hid tap` passed.
 - Next slice: **PM-2**. Blocker: usbmuxd lists zero devices and AFC closes its socket immediately; lockdown on direct TCP still answers the device name. Unlocking alone did not restore AFC. Remaining CTL proof is in **Needs environment**. Resume prompt: "resume the roadmap".
+- Review input: an external review at `d321f73` is recorded in **Review, 2026-11-29** below. It recommends a reliability pass (XPC flow control and bounds, Photos sidecar and WAL capture, `--verify`, HID cleanup, settings surface) before broadening, then two complete workflows with an independently observed effect. These are recommendations, not accepted slices; the phone was disconnected when the review was added, so none of its hardware claims were re-verified.
 
 ## Charter
 
@@ -125,6 +126,139 @@ PM-1 is accepted; PM-2 is next and blocked on hardware (see **Photos metadata �
 - AFC exposes `/PhotoData/Photos.sqlite` alongside `/DCIM`; this is used by `iOS-Photo-Exporter` and `DCIMDock` on real devices and does not require a backup or jailbreak.
 - `osxphotos sync --import Photos.sqlite --set favorite,albums` documents the same metadata schema from an iMazing-copied database; iMazing and osxphotos are not installed here and were not added as dependencies.
 - macOS Photos scripting dictionary (`sdef /System/Applications/Photos.app`) exposes `import`, `make new album`, `add`, and a writable `favorite` property on media items.
+
+## Review, 2026-11-29
+
+This records an external review of the USB device control and Photos work at [`d321f7301160f68f9d47e7ba2e0a57cb541fe8f5`](https://github.com/joshuarli/iphone/tree/d321f7301160f68f9d47e7ba2e0a57cb541fe8f5), the integrated revision. It is a plan input, not an accepted slice: the phone was disconnected when this was added, so no hardware claim below was re-verified and the Rust suite was not rerun in the review environment. The assessment and recommendations are preserved as written.
+
+### Assessment
+
+**Yes—I'm happy with the direction. There is substantial, useful progress here.** The most meaningful milestone is that settings have now been **changed on a real phone, read back, and restored**. That directly answers the original question about whether this could become a practical iPhone-control tool.
+
+I reviewed the code at [`d321f73`](https://github.com/joshuarli/iphone/tree/d321f7301160f68f9d47e7ba2e0a57cb541fe8f5), including the transport, settings/services, Photos work, and qualification notes. **I would keep the architecture and make the next stretch about reliability and complete, observable workflows.**
+
+### What is working
+
+#### The settings work has crossed the important threshold
+
+The repository records physical-device tests on iOS 27.2.1, with Developer Mode enabled and Xcode's personalized developer image mounted. Appearance and Reduce Motion were each changed, read back, and restored to their original values. Other configuration reads, clipboard operations, screenshot capture, app launch, and orientation also have recorded results. That is a meaningful expansion of what this project can actually do. [Hardware qualification log](https://github.com/joshuarli/iphone/blob/d321f7301160f68f9d47e7ba2e0a57cb541fe8f5/docs/testing.md#L113-L134)
+
+The current evidence supports this assessment:
+
+| Area | What has been demonstrated | My assessment |
+|---|---|---|
+| Settings | Several reads; appearance and Reduce Motion write/readback/restore | The original goal is working for demonstrated settings |
+| Clipboard | Text round-trip, with a fresh connection for readback | A useful building block for automation |
+| Screenshots | A 47,419-byte output with a valid PNG header | Capture works on the tested path; broader payload handling still needs work |
+| App launch and orientation | Settings launch returned a process token; rotation reported state and restored portrait | Useful supporting capabilities |
+| HID | Display session opened, touch sent, session torn down | Infrastructure demonstrated; the tap's effect remains unverified |
+| Shortcuts | Shortcuts launched and returned a process token | Launch demonstrated; shortcut completion remains unverified |
+
+Those distinctions come directly from the detailed test log, which is appropriately careful about what was observed. [Source](https://github.com/joshuarli/iphone/blob/d321f7301160f68f9d47e7ba2e0a57cb541fe8f5/docs/testing.md#L113-L134)
+
+#### The architectural direction is right
+
+The synchronous `smoltcp`/`mio` approach, command-scoped tunnel, stable RSD identity, and retained device-certificate handling are good choices for this project. They give you a foundation that fits the existing binary and avoids introducing a separate persistent service just to perform a command. I would continue adapting narrowly useful protocol pieces from donors into this structure. [Transport implementation](https://github.com/joshuarli/iphone/blob/d321f7301160f68f9d47e7ba2e0a57cb541fe8f5/src/coredevice/tunnel.rs), [CoreDevice setup](https://github.com/joshuarli/iphone/blob/d321f7301160f68f9d47e7ba2e0a57cb541fe8f5/src/coredevice/mod.rs), [dependencies](https://github.com/joshuarli/iphone/blob/d321f7301160f68f9d47e7ba2e0a57cb541fe8f5/Cargo.toml)
+
+I also like that the detailed documentation preserves the unresolved cases: app enumeration is parked, Wi-Fi is unreliable, Shortcut completion is unobserved, and the metadata path has not yet been exercised on hardware. That makes it possible to reason about the project's real capabilities. [Testing notes](https://github.com/joshuarli/iphone/blob/d321f7301160f68f9d47e7ba2e0a57cb541fe8f5/docs/testing.md)
+
+### Reliability items before broadening
+
+I found several concrete issues worth putting ahead of another batch of services.
+
+#### 1. Finish flow control and bounds in the shared XPC transport
+
+This is the most consequential issue for the new control features.
+
+The connection grants roughly **1 MiB of receive credit during setup**, but it never replenishes that credit as incoming data is consumed. It also ignores incoming `WINDOW_UPDATE` frames and does not account for the peer's available send credit. Splitting outgoing messages into 16 KiB frames handles frame sizing, but it does not implement flow control. A sufficiently large response—or enough responses on one connection—can therefore stall with a compliant peer. [XPC setup and frame handling](https://github.com/joshuarli/iphone/blob/d321f7301160f68f9d47e7ba2e0a57cb541fe8f5/src/coredevice/xpc.rs#L346-L451)
+
+There is a separate bounds issue: `decode_message()` enforces the 16 MiB message limit, but `recv()` waits until the declared body has been accumulated **before calling that decoder**. It also computes `24 + body_length` before checking the length, and the two stream buffers have no aggregate cap. The intended limit needs to apply at the stream entry point. [Decoder](https://github.com/joshuarli/iphone/blob/d321f7301160f68f9d47e7ba2e0a57cb541fe8f5/src/coredevice/xpc.rs#L295-L319), [receive loop](https://github.com/joshuarli/iphone/blob/d321f7301160f68f9d47e7ba2e0a57cb541fe8f5/src/coredevice/xpc.rs#L413-L451)
+
+I would give this a focused completion pass:
+
+- Replenish receive windows as bytes are consumed.
+- Respect connection and stream send windows.
+- Validate wrapper lengths immediately, using checked arithmetic.
+- Bound both buffered streams.
+- Exercise a response larger than 1 MiB against a fake peer that actually enforces flow control.
+
+The existing small settings replies and 47 KB screenshot would not expose the large-response problem. This is precisely the kind of shared defect to close before more consumers depend on the transport.
+
+#### 2. Make Photos metadata refreshable and consistent before using it for Mac Photos changes
+
+There are two distinct problems here.
+
+**The sidecar cannot be refreshed on a second successful run.** `pull.rs` always publishes to `photos-metadata.json`, using the same `TempFile::publish` operation used for media. That operation uses `hard_link` and fails when the destination already exists. Its cleanup ownership is also released before publication succeeds, so a publication failure leaves the temporary file behind. [Sidecar publication](https://github.com/joshuarli/iphone/blob/d321f7301160f68f9d47e7ba2e0a57cb541fe8f5/src/photos/pull.rs#L145-L166), [publication and cleanup implementation](https://github.com/joshuarli/iphone/blob/d321f7301160f68f9d47e7ba2e0a57cb541fe8f5/src/photos/transfer.rs#L70-L108)
+
+The fix should preserve the distinction between these two operations:
+
+- Archived media: publish only if absent.
+- Program-owned metadata sidecar: replace atomically.
+
+**The live SQLite capture can silently combine different database states.** It copies `Photos.sqlite`, then the live WAL and shared-memory files independently, with no coherent snapshot or detection of a checkpoint between copies. [Capture implementation](https://github.com/joshuarli/iphone/blob/d321f7301160f68f9d47e7ba2e0a57cb541fe8f5/src/photos/metadata.rs#L54-L85)
+
+I reproduced that failure mode with a small SQLite database using the same copy ordering. After a checkpoint between the main-file copy and WAL copy, the captured database produced:
+
+```text
+Live favorites:          [('IMG_1.JPG',)]
+Copied favorites:        []
+Copied later filename:   ('NEW_30.JPG',)
+Copied integrity_check:  ('ok',)
+```
+
+That is the important part: **SQLite can open the result and report integrity as OK while the metadata combines old and new observations.**
+
+Before PM-2 uses this information to set favorites or album membership in Mac Photos, capture needs a coherent snapshot mechanism or a specifically qualified stability/retry procedure. The repository already says metadata has not been hardware-qualified, so this fits naturally into that unfinished work. [Metadata qualification status](https://github.com/joshuarli/iphone/blob/d321f7301160f68f9d47e7ba2e0a57cb541fe8f5/docs/testing.md#L105-L111)
+
+#### 3. Tighten what `--verify` actually guarantees
+
+Two photo-pull details deserve fixes:
+
+- `local_mtime_ns` stores `MetadataExt::mtime_nsec()`, which is only the **fractional nanosecond component**, discarding the whole seconds. A whole-second timestamp change with the same fraction is invisible to that cache.
+- When local file stats change, the planner hashes the local file. If those bytes still match and the phone's recorded stat-based version matches, it returns `Unchanged` without honoring `--verify` by hashing the phone. The ordinary matching-local-stat branch does perform that phone hash.
+
+Both are directly visible in the [photo planner](https://github.com/joshuarli/iphone/blob/d321f7301160f68f9d47e7ba2e0a57cb541fe8f5/src/photos/plan.rs#L56-L67) and its [verification branches](https://github.com/joshuarli/iphone/blob/d321f7301160f68f9d47e7ba2e0a57cb541fe8f5/src/photos/plan.rs#L196-L263). They are good candidates for narrow, meaningful regression tests.
+
+The older Music verification issue is also still open: bound tracks are explicitly skipped by `hash_unbound_phone_audio`. The TODO correctly records this as IMS-2, along with the interrupted-upload recovery work in IMS-1. I would move those closer to the front of the reliability queue, particularly because the README's verification promise remains broader than the implementation. [Current skip](https://github.com/joshuarli/iphone/blob/d321f7301160f68f9d47e7ba2e0a57cb541fe8f5/src/engine.rs#L721-L734), [open baseline issues](https://github.com/joshuarli/iphone/blob/d321f7301160f68f9d47e7ba2e0a57cb541fe8f5/TODO.md)
+
+#### 4. Fix HID cleanup during partial initialization
+
+`DisplaySession::open()` starts audio, starts video, and connects HID **before constructing the object whose `Drop` performs cleanup**. If video startup or HID connection fails after audio has started, that cleanup owner never exists, and no explicit stop request is sent.
+
+There is also a duplicate-stop path: the engine calls `stop()`, then `Drop` calls it again. [HID session lifecycle](https://github.com/joshuarli/iphone/blob/d321f7301160f68f9d47e7ba2e0a57cb541fe8f5/src/coredevice/hid.rs#L43-L114)
+
+I would install a cleanup guard as soon as the first stream starts, track the successfully acquired resources, and make explicit stop disarm subsequent cleanup. That gives the error paths the same deliberate lifecycle as the successful path.
+
+#### 5. Make the settings surface match its actual capabilities
+
+A smaller but directly relevant example: `color-filter` is currently **read/disable only** through this CLI. Enabling always errors with "use the raw XPC client," although no such command is exposed. Disabling also compares the entire returned filter dictionary against the minimal request `{enabled: false}`, so a valid response retaining preset or intensity fields could cause a false verification failure. [Color-filter input](https://github.com/joshuarli/iphone/blob/d321f7301160f68f9d47e7ba2e0a57cb541fe8f5/src/coredevice/configuration.rs#L156-L168), [readback comparison](https://github.com/joshuarli/iphone/blob/d321f7301160f68f9d47e7ba2e0a57cb541fe8f5/src/coredevice/configuration.rs#L204-L240)
+
+I would either implement typed preset/intensity support or advertise the narrower capability, then compare the requested semantic fields during verification.
+
+### Next milestone
+
+**One complete control loop, with an independently observed effect.**
+
+For HID, I would qualify this workflow over USB:
+
+1. Open a known Settings pane and capture its state.
+2. Tap a reversible control through HID.
+3. Read the resulting value through the direct settings getter.
+4. Restore the original value and verify restoration.
+
+That would connect the new building blocks into demonstrated UI control.
+
+For Shortcuts, use a known test shortcut that writes a unique nonce to the clipboard, then read that nonce through `clipboard get`. It is a small, concrete way to distinguish launching Shortcuts from completing the intended action. The current documentation correctly leaves that distinction unresolved. [Current HID and Shortcuts evidence](https://github.com/joshuarli/iphone/blob/d321f7301160f68f9d47e7ba2e0a57cb541fe8f5/docs/testing.md#L131-L134)
+
+I would use USB for those qualification runs. Wi-Fi's current AFC failures are documented clearly enough that further discovery work would not resolve the observed service failure. [Wi-Fi blocker and retry condition](https://github.com/joshuarli/iphone/blob/d321f7301160f68f9d47e7ba2e0a57cb541fe8f5/docs/roadmap.md#L119-L121)
+
+### Recommendation
+
+**My recommendation is to keep this design, close the transport and data-correctness gaps, then demonstrate those two complete workflows.** The project now has real settings functionality and useful supporting services. Making those pieces dependable is the highest-value next step.
+
+### Review basis
+
+*Review basis: source inspection at the pinned revision, the repository's recorded hardware results, and a local SQLite reproduction. I did not independently rerun the Rust suite or phone tests; this review environment has no Rust toolchain or attached iPhone.*
 
 ## Later
 
