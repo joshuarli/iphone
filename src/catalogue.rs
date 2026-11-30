@@ -85,12 +85,6 @@ pub struct Track {
 }
 
 #[derive(Clone, Debug)]
-pub struct OutOfScope {
-    pub sync_id: u64,
-    pub reason: &'static str,
-}
-
-#[derive(Clone, Debug)]
 pub struct LibraryState {
     pub db_info_rows: usize,
     pub synced_items: usize,
@@ -110,18 +104,12 @@ pub struct Snapshot {
     pub primary_container_pid: u64,
     pub media_anchor: u32,
     pub tracks: Vec<Track>,
-    pub out_of_scope: Vec<OutOfScope>,
+    pub out_of_scope: Vec<&'static str>,
     pub state: LibraryState,
 }
 
 pub struct Capture {
     scratch: PathBuf,
-}
-
-impl Capture {
-    pub fn scratch_path(&self) -> &Path {
-        &self.scratch
-    }
 }
 
 impl Drop for Capture {
@@ -245,7 +233,7 @@ impl Catalogue {
             let path = match classify_row(sync_id, base.as_deref(), &leaf, placeholder != 0, non_purgeable != 0)? {
                 RowScope::Local(path) => path,
                 RowScope::OutOfScope(reason) => {
-                    out_of_scope.push(OutOfScope { sync_id, reason });
+                    out_of_scope.push(reason);
                     continue;
                 }
             };
@@ -305,7 +293,7 @@ fn classify_row(
         Some(base) if base.starts_with("iTunes_Control/Music/") => Some(music_path(base, leaf)?),
         Some(base) if base.is_empty() && leaf.is_empty() => Some(String::new()),
         None if leaf.is_empty() => Some(String::new()),
-        Some(base) if base.is_empty() => bail!("track {sync_id} has a leaf path but no base location"),
+        Some("") => bail!("track {sync_id} has a leaf path but no base location"),
         None => bail!("track {sync_id} has a leaf path but no base location"),
         Some(_) => None,
     };

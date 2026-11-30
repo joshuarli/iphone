@@ -49,6 +49,7 @@ impl<S: Read + Write> Diagnostics<S> {
         self.diagnostics("GasGauge")
     }
 
+    #[allow(dead_code)]
     pub fn mobilegestalt(&mut self, keys: Option<Vec<String>>) -> Result<Option<Value>> {
         let mut entries = vec![("Request", "MobileGestalt".into())];
         if let Some(keys) = keys {
@@ -62,6 +63,7 @@ impl<S: Read + Write> Diagnostics<S> {
         Ok(response.get("Diagnostics").cloned())
     }
 
+    #[allow(dead_code)]
     pub fn ioregistry(&mut self, plane: Option<&str>, entry: Option<&str>, class: Option<&str>) -> Result<Option<Value>> {
         let mut entries = vec![("Request", "IORegistry".into())];
         if let Some(plane) = plane {
@@ -85,14 +87,17 @@ impl<S: Read + Write> Diagnostics<S> {
             .cloned())
     }
 
+    #[allow(dead_code)]
     pub fn wifi(&mut self) -> Result<Option<Value>> {
         self.diagnostics("WiFi")
     }
 
+    #[allow(dead_code)]
     pub fn nand(&mut self) -> Result<Option<Value>> {
         self.diagnostics("NAND")
     }
 
+    #[allow(dead_code)]
     pub fn all(&mut self) -> Result<Option<Value>> {
         self.diagnostics("All")
     }
@@ -106,14 +111,17 @@ impl<S: Read + Write> Diagnostics<S> {
         Ok(())
     }
 
+    #[cfg(test)]
     pub fn restart(&mut self) -> Result<()> {
         self.power("Restart")
     }
 
+    #[allow(dead_code)]
     pub fn shutdown(&mut self) -> Result<()> {
         self.power("Shutdown")
     }
 
+    #[allow(dead_code)]
     pub fn sleep(&mut self) -> Result<()> {
         self.power("Sleep")
     }

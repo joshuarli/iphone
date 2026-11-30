@@ -286,8 +286,8 @@ pub fn build(
         // Cold reconciliation: adopt a phone track of identical bytes once.
         if !adopted && let Some(hash) = device_digests.iter().find(|(id, digest)| {
             !used_tracks.contains(id) && digest.as_str() == file.digest.as_str()
-        }) {
-            if let Some(track) = track_by_id.get(hash.0).copied() {
+        })
+            && let Some(track) = track_by_id.get(hash.0).copied() {
                 used_tracks.insert(track.sync_id);
                 if metadata_matches(file, track) && audio_facts_match(file, track) {
                     actions.push(Action::Keep { relative: file.relative_path.clone(), sync_id: track.sync_id });
@@ -311,7 +311,6 @@ pub fn build(
                 }
                 adopted = true;
             }
-        }
         if adopted {
             continue;
         }
@@ -465,9 +464,7 @@ pub(crate) mod tests {
     }
 
     fn scan(files: Vec<SourceFile>) -> SourceSnapshot {
-        SourceSnapshot {
-            root: PathBuf::from("/music"), files, ignored: 0, cache_hits: 0, files_hashed: 0,
-        }
+        SourceSnapshot { files, ignored: 0, cache_hits: 0, files_hashed: 0 }
     }
 
     fn state(files: BTreeMap<String, crate::source::CachedFile>) -> DeviceState {

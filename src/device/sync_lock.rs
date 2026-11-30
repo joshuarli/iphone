@@ -146,7 +146,7 @@ mod tests {
             match opcode {
                 0x0a => {
                     if fake.files.contains(&path) {
-                        phone.write_all(&frame(sequence, 0x0a, &[], b"st_size\00\0")).unwrap();
+                        phone.write_all(&frame(sequence, 0x0a, &[], b"st_size\x000\0")).unwrap();
                     } else {
                         phone.write_all(&frame(sequence, 1, &8u64.to_le_bytes(), &[])).unwrap();
                     }

@@ -267,8 +267,6 @@ impl Client {
 #[derive(Debug, Clone)]
 pub struct Tunnel {
     pub address: Ipv6Addr,
-    pub rsd_port: u16,
-    pub udid: String,
     pub proxy_port: u16,
     pub services: BTreeMap<String, u16>,
 }
@@ -281,7 +279,6 @@ pub struct OwnTunnel {
 }
 
 pub fn open<S: ProxySource>(source: &mut S) -> Result<OwnTunnel> {
-    let udid = source.udid().to_owned();
     let mut stream = source.connect_proxy(CORE_DEVICE_PROXY, REPLY_TIMEOUT)?;
     stream.set_read_timeout(Some(REPLY_TIMEOUT))?;
     stream.write_all(&cdtunnel_request(REQUESTED_MTU))?;
@@ -314,8 +311,6 @@ pub fn open<S: ProxySource>(source: &mut S) -> Result<OwnTunnel> {
     let mut owned = OwnTunnel {
         tunnel: Tunnel {
             address: params.server_address,
-            rsd_port: params.server_rsd_port,
-            udid,
             proxy_port,
             services: BTreeMap::new(),
         },
@@ -345,13 +340,6 @@ pub struct Udp {
 }
 
 impl Udp {
-    pub fn recv(&mut self, buffer: &mut Vec<u8>) -> Result<()> {
-        let mut length = [0u8; 2];
-        self.stream.read_exact(&mut length)?;
-        buffer.resize(u16::from_be_bytes(length) as usize, 0);
-        Ok(self.stream.read_exact(buffer)?)
-    }
-
     pub fn set_read_timeout(&self, timeout: Option<Duration>) -> Result<()> {
         Ok(self.stream.get_ref().set_read_timeout(timeout)?)
     }
@@ -668,6 +656,7 @@ mod tests {
         assert!(parse_cdtunnel_response(&mut &response[..]).is_err());
     }
 
+    #[test]
     fn cdtunnel_rejects_a_bad_magic() {
         let bytes = b"NOPE!!!!\0\0{}";
         assert!(parse_cdtunnel_response(&mut &bytes[..]).is_err());

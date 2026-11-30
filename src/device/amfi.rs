@@ -48,6 +48,7 @@ impl<S: Read + Write> Amfi<S> {
         Ok(())
     }
 
+    #[cfg(test)]
     pub fn status(&mut self) -> Result<bool> {
         let response = self.request(3)?;
         response

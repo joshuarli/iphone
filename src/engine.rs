@@ -677,13 +677,15 @@ fn sync(source: &Path, device_udid: Option<&str>, dry_run: bool, verify: bool, a
             cleanup_own_staging(afc, &device_state)?;
             apply(
                 &mut device,
-                afc,
-                &operation,
-                identity,
-                &snapshot.identity.library_id,
-                &chunk,
-                &scan,
-                &mut device_state,
+                ApplyContext {
+                    afc,
+                    operation: &operation,
+                    identity,
+                    library_id: &snapshot.identity.library_id,
+                    plan: &chunk,
+                    scan: &scan,
+                    device_state: &mut device_state,
+                },
             )?;
             observe_convergence(afc, &scratch, &chunk, &scan)
         });
@@ -815,19 +817,20 @@ fn cleanup_own_staging(afc: &mut crate::device::afc::Afc, state: &DeviceState) -
     Ok(())
 }
 
-fn apply(
-    device: &mut ConnectedDevice,
-    afc: &mut crate::device::afc::Afc,
-    operation: &[u8],
+struct ApplyContext<'a> {
+    afc: &'a mut crate::device::afc::Afc,
+    operation: &'a [u8],
     identity: CatalogIdentity,
-    library_id: &str,
-    plan: &Plan,
-    scan: &SourceSnapshot,
-    device_state: &mut DeviceState,
-) -> Result<()> {
+    library_id: &'a str,
+    plan: &'a Plan,
+    scan: &'a SourceSnapshot,
+    device_state: &'a mut DeviceState,
+}
+
+fn apply(device: &mut ConnectedDevice, context: ApplyContext<'_>) -> Result<()> {
     let stream = device.atc(ATC_TIMEOUT)?;
     let host_name = device.device_info().name.clone();
-    apply_with_stream(stream, &host_name, afc, operation, identity, library_id, plan, scan, device_state)
+    apply_with_stream(stream, &host_name, context)
 }
 
 /// The transport seam used by offline fault-injection tests: an ATC session
@@ -835,14 +838,9 @@ fn apply(
 fn apply_with_stream(
     stream: crate::device::stream::Stream,
     host_name: &str,
-    afc: &mut crate::device::afc::Afc,
-    operation: &[u8],
-    identity: CatalogIdentity,
-    library_id: &str,
-    plan: &Plan,
-    scan: &SourceSnapshot,
-    device_state: &mut DeviceState,
+    context: ApplyContext<'_>,
 ) -> Result<()> {
+    let ApplyContext { afc, operation, identity, library_id, plan, scan, device_state } = context;
     let atc_client = atc::Client::new(stream);
     let mut session = atc_client.connect(library_id, host_name, identity.media_anchor)?;
     session.stage_metadata(afc, operation)?;
@@ -1221,10 +1219,9 @@ mod tests {
                     }
                 }
                 0x10 => {
-                    if let Some(fd) = hp.get(..8).and_then(|s| s.try_into().ok()).map(u64::from_le_bytes) {
-                        if let Some(path) = descriptors.get(&fd).cloned() {
+                    if let Some(fd) = hp.get(..8).and_then(|s| s.try_into().ok()).map(u64::from_le_bytes)
+                        && let Some(path) = descriptors.get(&fd).cloned() {
                             files.entry(path).or_default().extend_from_slice(&payload);
-                        }
                     }
                     status(sequence, 0)
                 }
@@ -1463,9 +1460,16 @@ mod tests {
             SystemTime::now(), &[], &[], &[],
         ).unwrap();
         let result = apply_with_stream(
-            Stream::plain(local_atc), "test-host", &mut afc, &operation,
-            CatalogIdentity { database_pid: 10, primary_container_pid: 11, media_anchor: 5 },
-            "0123456789ABCDEF", &plan, &scan, &mut state,
+            Stream::plain(local_atc), "test-host",
+            ApplyContext {
+                afc: &mut afc,
+                operation: &operation,
+                identity: CatalogIdentity { database_pid: 10, primary_container_pid: 11, media_anchor: 5 },
+                library_id: "0123456789ABCDEF",
+                plan: &plan,
+                scan: &scan,
+                device_state: &mut state,
+            },
         );
         drop(afc);
         afc_thread.join().unwrap();

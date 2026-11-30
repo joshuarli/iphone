@@ -23,12 +23,10 @@ const FILE_CLOSE: u64 = 0x14;
 const FILE_SET_SIZE: u64 = 0x15;
 const RENAME_PATH: u64 = 0x18;
 const FILE_LOCK: u64 = 0x1b;
-const REMOVE_ALL: u64 = 0x22;
 
 const RDONLY: u64 = 1;
 pub const RDWR: u64 = 2;
 const WRONLY: u64 = 3;
-pub const LOCK_SH: u64 = 5;
 pub const LOCK_EX: u64 = 6;
 pub const UNLOCK: u64 = 12;
 
@@ -38,8 +36,6 @@ pub struct Afc {
 }
 
 struct Packet {
-    opcode: u64,
-    sequence: u64,
     header_payload: Vec<u8>,
     payload: Vec<u8>,
 }
@@ -81,10 +77,6 @@ impl Afc {
         Self { stream, sequence: 0 }
     }
 
-    pub fn into_stream(self) -> Stream {
-        self.stream
-    }
-
     pub fn connected(&mut self) -> Result<()> {
         let info = self.call(0x0b, &[], &[])?;
         ensure!(!info.payload.is_empty(), "AFC device info is empty");
@@ -112,8 +104,8 @@ impl Afc {
         let mut header = [0u8; HEADER_LEN];
         self.stream.read_exact(&mut header).context("reading AFC header")?;
         let mut words = [0u64; 5];
-        for (word, chunk) in words.iter_mut().zip(header.chunks_exact(8)) {
-            *word = u64::from_le_bytes(chunk.try_into().unwrap());
+        for (word, chunk) in words.iter_mut().zip(header.as_chunks::<8>().0) {
+            *word = u64::from_le_bytes(*chunk);
         }
         let [magic, entire_len, header_len, sequence, opcode] = words;
         ensure!(magic == MAGIC, "invalid AFC magic");
@@ -125,8 +117,6 @@ impl Afc {
             ensure!(sequence == expected, "AFC sequence mismatch: got {sequence}, expected {expected}");
         }
         let packet = Packet {
-            opcode,
-            sequence,
             header_payload: read_exact_bounded(
                 &mut self.stream,
                 (header_len - HEADER_LEN as u64) as usize,
@@ -171,11 +161,6 @@ impl Afc {
         parse_size_u64(&info)
     }
 
-    pub fn file_size_u64(&mut self, path: &str) -> Result<u64> {
-        let info = self.stat(path)?;
-        parse_size_u64(&info)
-    }
-
     pub fn exists(&mut self, path: &str) -> Result<bool> {
         match self.stat(path) {
             Ok(_) => Ok(true),
@@ -198,11 +183,6 @@ impl Afc {
 
     pub fn remove(&mut self, path: &str) -> Result<()> {
         self.call(REMOVE_PATH, path.as_bytes(), &[])?;
-        Ok(())
-    }
-
-    pub fn remove_all(&mut self, path: &str) -> Result<()> {
-        self.call(REMOVE_ALL, path.as_bytes(), &[])?;
         Ok(())
     }
 
@@ -376,7 +356,7 @@ mod tests {
 
     #[test]
     fn parses_key_value_payload() {
-        let mut payload = b"st_size\01024\0st_ifmt\0S_IFREG\0".to_vec();
+        let mut payload = b"st_size\x001024\0st_ifmt\0S_IFREG\0".to_vec();
         let map = parse_kv(&payload);
         assert_eq!(map.get("st_size").map(String::as_str), Some("1024"));
         assert_eq!(parse_size(&map).unwrap(), 1024);
@@ -409,8 +389,8 @@ mod tests {
         use std::io::Read;
         let mut header = [0u8; HEADER_LEN];
         stream.read_exact(&mut header).unwrap();
-        let words: Vec<u64> = header.chunks_exact(8)
-            .map(|chunk| u64::from_le_bytes(chunk.try_into().unwrap())).collect();
+        let words: Vec<u64> = header.as_chunks::<8>().0.iter()
+            .map(|chunk| u64::from_le_bytes(*chunk)).collect();
         let mut hp = vec![0u8; (words[2] - HEADER_LEN as u64) as usize];
         stream.read_exact(&mut hp).unwrap();
         let mut payload = vec![0u8; (words[1] - words[2]) as usize];
@@ -426,7 +406,7 @@ mod tests {
         let data = b"audio bytes".to_vec();
         let expected = {
             use sha2::{Digest, Sha256};
-            hex(&Sha256::digest(&data))
+            hex(Sha256::digest(&data))
         };
         let thread = std::thread::spawn(move || {
             let mut stored = Vec::new();
@@ -486,7 +466,7 @@ mod tests {
         use std::io::Write;
         let (local, mut phone) = std::os::unix::net::UnixStream::pair().unwrap();
         for reply in [
-            frame(0, GET_FILE_INFO, &[], b"st_size\011\0"),
+            frame(0, GET_FILE_INFO, &[], b"st_size\x0011\0"),
             frame(1, FILE_OPEN, &7u64.to_le_bytes(), &[]),
             frame(2, READ, &[], b"audio bytes"),
             frame(3, STATUS, &0u64.to_le_bytes(), &[]),
@@ -572,7 +552,7 @@ mod tests {
         let (local, mut phone) = std::os::unix::net::UnixStream::pair().unwrap();
         phone.set_read_timeout(Some(std::time::Duration::from_secs(2))).unwrap();
         for reply in [
-            frame(0, GET_FILE_INFO, &[], b"st_size\020\0"),
+            frame(0, GET_FILE_INFO, &[], b"st_size\x0020\0"),
             frame(1, FILE_OPEN, &7u64.to_le_bytes(), &[]),
             frame(2, READ, &[], b""),
             frame(3, STATUS, &0u64.to_le_bytes(), &[]),
@@ -608,7 +588,7 @@ mod tests {
         stat.push(0);
         phone.write_all(&frame(0, GET_FILE_INFO, &[], &stat)).unwrap();
         let mut afc = Afc::new(Stream::plain(local));
-        assert_eq!(afc.file_size_u64("x").unwrap(), u64::MAX);
+        assert_eq!(afc.file_size("x").unwrap(), u64::MAX);
     }
 
     fn hex(bytes: impl AsRef<[u8]>) -> String {

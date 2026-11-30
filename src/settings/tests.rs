@@ -5,11 +5,12 @@ use std::rc::Rc;
 
 type Key = (String, Option<String>);
 type Shared = Rc<RefCell<BTreeMap<Key, ValueOutcome>>>;
+type Writes = Rc<RefCell<Vec<(String, Option<String>, Value)>>>;
 
 #[derive(Clone, Default)]
 struct FakeLockdown {
     values: Shared,
-    writes: Rc<RefCell<Vec<(String, Option<String>, Value)>>>,
+    writes: Writes,
 }
 
 impl FakeLockdown {

@@ -18,6 +18,7 @@ impl Lockdown {
         Self { stream: Some(stream), label: label.to_owned(), session_id: None }
     }
 
+    #[allow(dead_code)]
     pub fn into_stream(self) -> Stream {
         self.stream.expect("lockdown stream")
     }
@@ -98,6 +99,7 @@ impl Lockdown {
         Ok(())
     }
 
+    #[allow(dead_code)]
     pub fn remove_value_domain(&mut self, key: &str, domain: Option<&str>) -> Result<()> {
         let mut entries = vec![("Request", "RemoveValue".into()), ("Key", key.into())];
         if let Some(domain) = domain {
@@ -138,6 +140,7 @@ impl Lockdown {
         Ok(())
     }
 
+    #[allow(dead_code)]
     pub fn stop_session(&mut self) -> Result<()> {
         let session = self.session_id.clone().unwrap_or_default();
         self.send(vec![("Request", "StopSession".into()), ("SessionID", session.into())])?;
@@ -162,6 +165,7 @@ impl Lockdown {
         Ok((port, tls))
     }
 
+    #[allow(dead_code)]
     pub fn set_timeout(&mut self, timeout: Duration) -> Result<()> {
         self.stream()?.set_timeout(Some(timeout))?;
         Ok(())

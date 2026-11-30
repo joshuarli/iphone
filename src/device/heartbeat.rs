@@ -88,10 +88,9 @@ fn send(stream: &mut Stream) -> Result<()> {
 }
 
 fn record(slot: &Mutex<Option<String>>, reason: impl Into<String>) {
-    if let Ok(mut guard) = slot.lock() {
-        if guard.is_none() {
+    if let Ok(mut guard) = slot.lock()
+        && guard.is_none() {
             *guard = Some(reason.into());
-        }
     }
 }
 

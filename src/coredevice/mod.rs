@@ -17,15 +17,10 @@ use self::tunnel::{OwnTunnel, Udp};
 use self::xpc::{Rsd, XpcConn};
 
 pub trait ProxySource {
-    fn udid(&self) -> &str;
     fn connect_proxy(&mut self, service: &str, timeout: Duration) -> Result<Stream>;
 }
 
 impl ProxySource for ConnectedDevice {
-    fn udid(&self) -> &str {
-        self.udid()
-    }
-
     fn connect_proxy(&mut self, _service: &str, _timeout: Duration) -> Result<Stream> {
         self.core_device_proxy_stream()
     }
@@ -70,11 +65,5 @@ impl CoreDevice {
         let stream = self.connect_service(service)?;
         stream.set_read_timeout(Some(std::time::Duration::from_secs(60)))?;
         XpcConn::open(stream)
-    }
-
-    pub fn invoke(&self, service: &str, request: xpc::X) -> Result<xpc::X> {
-        let mut conn = self.xpc(service)?;
-        conn.send(request, 0)?;
-        conn.recv_body(xpc::CLIENT_SERVER)
     }
 }

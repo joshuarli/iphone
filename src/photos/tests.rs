@@ -106,10 +106,9 @@ impl ReadOnlySource for FakeSource {
 
     fn open(&mut self, path: &str) -> Result<Box<dyn SourceReader + '_>> {
         self.open_count += 1;
-        if self.change_on_open {
-            if let Some(file) = self.files.get_mut(path) {
+        if self.change_on_open
+            && let Some(file) = self.files.get_mut(path) {
                 file.version.mtime_ns += 1;
-            }
         }
         let file = self.files.get(path).ok_or_else(|| anyhow::anyhow!("missing fake file {path}"))?;
         let data = if self.truncate { file.data[..file.data.len() / 2].to_vec() } else { file.data.clone() };

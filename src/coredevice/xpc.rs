@@ -45,6 +45,7 @@ impl X {
         }
     }
 
+    #[cfg(test)]
     pub fn as_i64(&self) -> Option<i64> {
         match self {
             X::I64(value) => Some(*value),
@@ -529,6 +530,7 @@ pub fn service_port(services: &BTreeMap<String, u16>, name: &str) -> Option<u16>
         .copied()
 }
 
+#[cfg(test)]
 pub fn coredevice_request(device_id: &str, feature: &str, action: Option<&str>, input: X) -> X {
     let mut request = xdict(vec![
         ("CoreDevice.CoreDeviceDDIProtocolVersion", X::I64(if action.is_some() { 2 } else { 0 })),
@@ -585,16 +587,14 @@ pub fn coredevice_invoke_request(
         ("CoreDevice.input", input),
         ("CoreDevice.invocationIdentifier", uuid::Uuid::new_v4().to_string().to_uppercase().into()),
     ]);
-    if let Some(feature) = feature {
-        if let X::Dict(dictionary) = &mut request {
+    if let Some(feature) = feature
+        && let X::Dict(dictionary) = &mut request {
             dictionary.insert("CoreDevice.featureIdentifier".to_owned(), feature.into());
         }
-    }
-    if let Some(action) = action {
-        if let X::Dict(dictionary) = &mut request {
+    if let Some(action) = action
+        && let X::Dict(dictionary) = &mut request {
             dictionary.insert("CoreDevice.actionIdentifier".to_owned(), action.into());
         }
-    }
     request
 }
 

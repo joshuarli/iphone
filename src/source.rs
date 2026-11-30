@@ -181,7 +181,6 @@ impl SourceFile {
 
 #[derive(Debug)]
 pub struct SourceSnapshot {
-    pub root: PathBuf,
     pub files: Vec<SourceFile>,
     pub ignored: usize,
     pub cache_hits: usize,
@@ -207,7 +206,7 @@ pub fn scan(root: &Path, cache: &BTreeMap<String, CachedFile>, verify: bool) -> 
     walk(&canonical, &canonical, &options, &mut files, &mut ignored, &mut cache_hits, &mut files_hashed)?;
     files.sort_by(|a, b| a.relative_path.cmp(&b.relative_path));
     check_duplicate_paths(&files)?;
-    Ok(SourceSnapshot { root: canonical, files, ignored, cache_hits, files_hashed })
+    Ok(SourceSnapshot { files, ignored, cache_hits, files_hashed })
 }
 
 fn walk(
@@ -327,7 +326,7 @@ pub fn hash_file(path: &Path) -> Result<String> {
 
 fn base64(bytes: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity((bytes.len() + 2) / 3 * 4);
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
         let n = ((chunk[0] as u32) << 16)
             | ((chunk.get(1).copied().unwrap_or(0) as u32) << 8)
@@ -342,7 +341,7 @@ fn base64(bytes: &[u8]) -> String {
 
 fn decode_base64(value: &str) -> Result<Vec<u8>> {
     let bytes = value.as_bytes();
-    ensure!(bytes.len() % 4 == 0, "invalid base64 length");
+    ensure!(bytes.len().is_multiple_of(4), "invalid base64 length");
     let value = |b: u8| -> Result<u8> {
         match b {
             b'A'..=b'Z' => Ok(b - b'A'),
@@ -514,7 +513,7 @@ fn png_to_jpeg(png: &[u8]) -> Result<Vec<u8>> {
         png::ColorType::Rgb => buffer[..info.buffer_size()].to_vec(),
         png::ColorType::Rgba => {
             let mut out = Vec::with_capacity(info.width as usize * info.height as usize * 3);
-            for pixel in buffer[..info.buffer_size()].chunks_exact(4) {
+            for pixel in buffer[..info.buffer_size()].as_chunks::<4>().0 {
                 out.extend_from_slice(&pixel[..3]);
             }
             out

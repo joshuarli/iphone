@@ -164,14 +164,6 @@ impl ConnectedDevice {
     pub fn core_device_proxy_stream(&mut self) -> Result<Stream> {
         self.open_service("com.apple.internal.devicecompute.CoreDeviceProxy", Duration::from_secs(30))
     }
-
-    pub fn host_id(&self) -> &str {
-        &self.record.host_id
-    }
-
-    pub fn escrow_bag(&self) -> Option<&[u8]> {
-        self.record.escrow_bag.as_deref()
-    }
 }
 
 #[cfg(test)]

@@ -34,14 +34,17 @@ pub struct Plan {
 }
 
 impl Plan {
+    #[cfg(test)]
     pub fn transfers(&self) -> usize {
         self.actions.iter().filter(|action| matches!(action, Action::Export { .. })).count()
     }
 
+    #[cfg(test)]
     pub fn adaptations(&self) -> usize {
         self.actions.iter().filter(|action| matches!(action, Action::Adopt { .. })).count()
     }
 
+    #[cfg(test)]
     pub fn unchanged(&self) -> usize {
         self.actions.iter().filter(|action| matches!(action, Action::Unchanged { .. })).count()
     }
@@ -93,11 +96,10 @@ fn version_suffix(version: &Version) -> String {
 }
 
 fn versioned_relative(base: &str, version: &Version) -> String {
-    if let Some(dot) = base.rfind('.') {
-        if dot > base.rfind('/').unwrap_or(0) {
+    if let Some(dot) = base.rfind('.')
+        && dot > base.rfind('/').unwrap_or(0) {
             return format!("{}.{}.{}", &base[..dot], version_suffix(version), &base[dot + 1..]);
         }
-    }
     format!("{}.{}", base, version_suffix(version))
 }
 

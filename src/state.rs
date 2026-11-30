@@ -152,6 +152,7 @@ impl ProcessLock {
         builder.create(path.parent().context("lock path has no parent")?)?;
         let file = fs::OpenOptions::new()
             .create(true)
+            .truncate(false)
             .write(true)
             .mode(0o600)
             .open(path)?;
@@ -175,11 +176,13 @@ mod tests {
 
     #[test]
     fn pending_only_settles_on_a_noop_plan() {
-        let mut state = DeviceState::default();
-        state.pending = Some(PendingSession {
-            id: "x".into(), anchor: 1, operation_sha256: "d".into(), started: true,
-            targets: Vec::new(),
-        });
+        let mut state = DeviceState {
+            pending: Some(PendingSession {
+                id: "x".into(), anchor: 1, operation_sha256: "d".into(), started: true,
+                targets: Vec::new(),
+            }),
+            ..Default::default()
+        };
         assert!(!settle_noop(&mut state, true));
         assert!(state.pending.is_some());
         assert!(settle_noop(&mut state, false));
