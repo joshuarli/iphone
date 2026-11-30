@@ -99,6 +99,13 @@ pub enum SyncTarget {
     },
 }
 
+pub fn usage_error(path: &[&str], message: impl Into<String>) -> String {
+    let root = command::root_spec();
+    let names: Vec<String> = path.iter().map(|part| (*part).to_owned()).collect();
+    let spec = parse::spec_for_path(&root, &names).unwrap_or(&root);
+    error::ParseError::new(path.join(" "), command::usage(spec, path), message).to_string()
+}
+
 pub fn run<I, T>(args: I) -> ExitCode
 where
     I: IntoIterator<Item = T>,

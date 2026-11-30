@@ -9,8 +9,9 @@ pub const EXIT_CODES: &str = "\
 Exit codes:
   0 success or no-op   1 I/O or internal error   2 usage or unsupported command
   3 device or pairing   4 source, preflight or catalogue   5 mutation
-Ctrl-C stops after the current file; a second Ctrl-C forces exit. The shell
-reports 130 for SIGINT or 143 for SIGTERM. Saved files are kept; rerun resumes.";
+Ctrl-C stops after the current operation; a second Ctrl-C forces exit. The
+shell reports 130 for SIGINT or 143 for SIGTERM. Saved files are kept; rerun
+resumes.";
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum CommandId {
@@ -78,6 +79,7 @@ pub struct PositionalSpec {
     pub required: bool,
     pub repeatable: bool,
     pub help: &'static str,
+    pub accept_non_utf8: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -245,6 +247,21 @@ pub const fn positional(
         required,
         repeatable: false,
         help,
+        accept_non_utf8: false,
+    }
+}
+
+pub const fn positional_path(
+    name: &'static str,
+    required: bool,
+    help: &'static str,
+) -> PositionalSpec {
+    PositionalSpec {
+        name,
+        required,
+        repeatable: false,
+        help,
+        accept_non_utf8: true,
     }
 }
 
@@ -449,7 +466,7 @@ fn screenshot_spec(inherited: &[OptionSpec]) -> CommandSpec {
             ),
             "png",
         )],
-        vec![positional("PATH", true, "local file to write")],
+        vec![positional_path("PATH", true, "local file to write")],
         Vec::new(),
         SCREENSHOT_EXAMPLES,
         false,

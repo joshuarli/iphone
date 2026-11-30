@@ -96,8 +96,9 @@ Photos pull flags:
   `photos-metadata.json` in the archive with favorites and user-album membership
   keyed by DCIM-relative path. A dry run reports counts without writing it.
 
-Ctrl-C stops after the current file and keeps saved files; a second Ctrl-C forces
-exit. The shell reports 130 for SIGINT or 143 for SIGTERM. Re-running resumes.
+Ctrl-C stops after the current operation and keeps saved files; a second Ctrl-C
+forces exit. The shell reports 130 for SIGINT or 143 for SIGTERM. Re-running
+resumes.
 
 Both commands print a plan or progress and a final summary. Exit codes: `0`
 success or no-op, `1` internal error, `2` usage or unsupported command, `3`

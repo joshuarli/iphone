@@ -454,7 +454,15 @@ fn event_loop(
             }
             if client.handle.is_none() && client.udp.is_none() && client.to_device.len() >= 20 {
                 let ip: [u8; 16] = client.to_device[..16].try_into().expect("sixteen bytes");
-                let port = u32::from_le_bytes(client.to_device[16..20].try_into().expect("four bytes")) as u16;
+                let port = match u16::try_from(u32::from_le_bytes(
+                    client.to_device[16..20].try_into().expect("four bytes"),
+                )) {
+                    Ok(port) => port,
+                    Err(_) => {
+                        client.dead = true;
+                        continue;
+                    }
+                };
                 client.to_device.drain(..20);
                 next_port = if next_port >= 65000 { 49152 } else { next_port + 1 };
                 if ip == [0; 16] {

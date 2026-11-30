@@ -194,7 +194,10 @@ fn settings_list(device_udid: Option<&str>, json: bool) -> Result<(), AppError> 
 
 fn settings_get(device_udid: Option<&str>, key: &str, json: bool) -> Result<(), AppError> {
     let Some(definition) = crate::settings::definition(key) else {
-        return Err(AppError::new(2, anyhow::anyhow!("unknown setting '{key}'")));
+        return Err(AppError::new(
+            2,
+            anyhow::anyhow!("{}", crate::cli::usage_error(&["settings", "get"], format!("unknown setting '{key}'"))),
+        ));
     };
     let value = if definition.transport == crate::settings::Transport::CoreDevice {
         let mut device = ConnectedDevice::discover(device_udid).map_err(|e| AppError::new(3, e))?;
@@ -207,7 +210,7 @@ fn settings_get(device_udid: Option<&str>, key: &str, json: bool) -> Result<(), 
         crate::settings::read(key, device.lockdown()).map_err(|e| AppError::new(3, e))?
     };
     if json {
-        println!("{}", value);
+        println!("{}", serde_json::to_string(&value).map_err(|e| AppError::new(1, e))?);
     } else {
         match value {
             serde_json::Value::String(text) => println!("{text}"),
@@ -219,10 +222,16 @@ fn settings_get(device_udid: Option<&str>, key: &str, json: bool) -> Result<(), 
 
 fn settings_set(device_udid: Option<&str>, key: &str, value: &str, json: bool) -> Result<(), AppError> {
     let Some(definition) = crate::settings::definition(key) else {
-        return Err(AppError::new(2, anyhow::anyhow!("unknown setting '{key}'")));
+        return Err(AppError::new(
+            2,
+            anyhow::anyhow!("{}", crate::cli::usage_error(&["settings", "set"], format!("unknown setting '{key}'"))),
+        ));
     };
     if !definition.write_evidence {
-        return Err(AppError::new(2, anyhow::anyhow!("{} is read-only", key)));
+        return Err(AppError::new(
+            2,
+            anyhow::anyhow!("{}", crate::cli::usage_error(&["settings", "set"], format!("{key} is read-only"))),
+        ));
     }
     let outcome = if definition.transport == crate::settings::Transport::CoreDevice {
         let mut device = ConnectedDevice::discover(device_udid).map_err(|e| AppError::new(3, e))?;
@@ -259,7 +268,10 @@ fn settings_set(device_udid: Option<&str>, key: &str, value: &str, json: bool) -
 
 fn screenshot(path: &std::path::Path, format: &str, device_udid: Option<&str>) -> Result<(), AppError> {
     if !matches!(format, "png" | "jpeg") {
-        return Err(AppError::new(2, anyhow::anyhow!("--format must be png or jpeg, got {format:?}")));
+        return Err(AppError::new(
+            2,
+            anyhow::anyhow!("{}", crate::cli::usage_error(&["screenshot"], format!("--format must be png or jpeg, got {format:?}"))),
+        ));
     }
     let mut device = ConnectedDevice::discover(device_udid).map_err(|e| AppError::new(3, e))?;
     let core = crate::coredevice::CoreDevice::open(&mut device).map_err(|e| AppError::new(3, e))?;
@@ -277,14 +289,30 @@ fn screenshot(path: &std::path::Path, format: &str, device_udid: Option<&str>) -
         .unwrap_or_default()
         .as_nanos();
     let temporary = path.with_extension(format!("tmp-{}-{nanos}", std::process::id()));
-    if let Err(error) = std::fs::write(&temporary, &bytes) {
-        let _ = std::fs::remove_file(&temporary);
-        return Err(AppError::new(1, error));
+    struct TempCapture(std::path::PathBuf);
+    impl Drop for TempCapture {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
+        }
     }
-    if let Err(error) = std::fs::rename(&temporary, path) {
-        let _ = std::fs::remove_file(&temporary);
-        return Err(AppError::new(1, error));
+    let guard = TempCapture(temporary.clone());
+    {
+        use std::io::Write;
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temporary)
+            .map_err(|e| AppError::new(1, e))?;
+        file.write_all(&bytes).map_err(|e| AppError::new(1, e))?;
+        file.sync_all().map_err(|e| AppError::new(1, e))?;
     }
+    std::fs::rename(&temporary, path).map_err(|e| AppError::new(1, e))?;
+    if let Some(parent) = path.parent()
+        && let Ok(directory) = std::fs::File::open(parent)
+    {
+        let _ = directory.sync_all();
+    }
+    drop(guard);
     println!("{}\t{} bytes\t{format}", path.display(), bytes.len());
     Ok(())
 }
@@ -361,7 +389,10 @@ fn app_launch(device_udid: Option<&str>, bundle_id: &str) -> Result<(), AppError
 
 fn orientation_rotate(device_udid: Option<&str>, direction: &str) -> Result<(), AppError> {
     if !matches!(direction, "left" | "right") {
-        return Err(AppError::new(2, anyhow::anyhow!("rotation must be left or right, got {direction:?}")));
+        return Err(AppError::new(
+            2,
+            anyhow::anyhow!("{}", crate::cli::usage_error(&["orientation", "rotate"], format!("rotation must be left or right, got {direction:?}"))),
+        ));
     }
     let mut device = ConnectedDevice::discover(device_udid).map_err(|e| AppError::new(3, e))?;
     let core = crate::coredevice::CoreDevice::open(&mut device).map_err(|e| AppError::new(3, e))?;

@@ -112,7 +112,11 @@ fn parse_level(
                     state.path.push(child.name);
                     return parse_level(child, parser, state);
                 }
-                if value.to_str().is_none() {
+                let accepts_path = spec
+                    .positionals
+                    .get(state.positionals.len())
+                    .is_some_and(|positional| positional.accept_non_utf8);
+                if value.to_str().is_none() && !accepts_path {
                     return Err(usage_error(
                         spec,
                         state,
@@ -271,12 +275,7 @@ fn build_cli(root: &CommandSpec, state: &ParseState) -> Result<Cli, ParseError> 
             action: CoreDeviceAction::Probe { json: state.flags.contains(&OptionId::Json) },
         },
         CommandId::Screenshot => {
-            let path = utf8(
-                state.positionals.first().expect("path is required"),
-                &positional_name(leaf),
-                leaf,
-                state,
-            )?;
+            let path = state.positionals.first().expect("path is required").clone();
             let format = match state.values.get(&OptionId::Format) {
                 Some(values) => utf8(values.first().expect("format has one value"), "FORMAT", leaf, state)?,
                 None => "png".to_owned(),

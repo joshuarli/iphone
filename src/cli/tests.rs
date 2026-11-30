@@ -304,6 +304,21 @@ fn coredevice_probe_parses_with_json() {
 }
 
 #[test]
+fn screenshot_accepts_non_utf8_paths() {
+    use std::os::unix::ffi::OsStringExt;
+    let bad = OsString::from_vec(vec![0xff, 0xfe]);
+    let mut args = words(&["screenshot"]);
+    args.push(bad.clone());
+    let Invocation::Run(Cli { command, .. }) = parse::parse(args).unwrap() else {
+        panic!("expected screenshot");
+    };
+    match command {
+        Command::Screenshot { path, .. } => assert_eq!(path.as_os_str(), bad),
+        _ => panic!("expected screenshot"),
+    }
+}
+
+#[test]
 fn reveal_developer_mode_parses() {
     assert!(matches!(
         parse_args(&["device", "reveal-developer-mode"]),

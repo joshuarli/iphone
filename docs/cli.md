@@ -208,8 +208,9 @@ Examples:
 Exit codes:
   0 success or no-op   1 I/O or internal error   2 usage or unsupported command
   3 device or pairing   4 source, preflight or catalogue   5 mutation
-Ctrl-C stops after the current file; a second Ctrl-C forces exit. The shell
-reports 130 for SIGINT or 143 for SIGTERM. Saved files are kept; rerun resumes.
+Ctrl-C stops after the current operation; a second Ctrl-C forces exit. The
+shell reports 130 for SIGINT or 143 for SIGTERM. Saved files are kept; rerun
+resumes.
 ```
 
 The long options accept `--name=value` as well as `--name value`, and `--`
