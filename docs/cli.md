@@ -66,6 +66,64 @@ Commands:
           --json  print the probe result as JSON
         Example: iphone coredevice probe --json
     Example: iphone coredevice probe --json
+  screenshot
+    Capture the phone's screen to a local file.
+    Usage: iphone screenshot [OPTIONS] <PATH>
+    Arguments:
+      <PATH>  local file to write (required)
+    Options:
+      --format <FORMAT>  image encoding: png or jpeg [default: png]
+    Example: iphone screenshot screen.png
+  clipboard
+    Read or replace the phone's general clipboard.
+    Usage: iphone clipboard [OPTIONS] <COMMAND>
+      get
+        Print text from the phone's clipboard.
+        Usage: iphone clipboard get [OPTIONS]
+        Example: iphone clipboard get
+      set
+        Replace the phone's clipboard with text.
+        Usage: iphone clipboard set [OPTIONS] <TEXT>
+        Arguments:
+          <TEXT>  text to place on the clipboard (required)
+        Example: iphone clipboard set copied
+    Example: iphone clipboard get
+  app
+    Inspect installed apps and launch one by bundle ID.
+    Usage: iphone app [OPTIONS] <COMMAND>
+      list
+        List apps reported by the phone.
+        Usage: iphone app list [OPTIONS]
+        Options:
+          --json  print the app list as JSON
+        Example: iphone app list --json
+      launch
+        Launch an installed app by bundle identifier.
+        Usage: iphone app launch [OPTIONS] <BUNDLE_ID>
+        Arguments:
+          <BUNDLE_ID>  bundle identifier to launch (required)
+        Example: iphone app launch com.apple.Maps
+    Example: iphone app list --json
+  orientation
+    Report and change the phone's orientation.
+    Usage: iphone orientation [OPTIONS] <COMMAND>
+      rotate
+        Rotate the phone and report the resulting state.
+        Usage: iphone orientation rotate [OPTIONS] <DIRECTION>
+        Arguments:
+          <DIRECTION>  left or right (required)
+        Example: iphone orientation rotate left
+    Example: iphone orientation rotate left
+  springboard
+    Read home-screen state from SpringBoard Services.
+    Usage: iphone springboard [OPTIONS] <COMMAND>
+      icons
+        Read the home-screen icon layout without changing it.
+        Usage: iphone springboard icons [OPTIONS]
+        Options:
+          --json  print the icon state as JSON
+        Example: iphone springboard icons --json
+    Example: iphone springboard icons --json
   sync
     Sync a media kind with the selected phone.
     Usage: iphone sync [OPTIONS] <COMMAND>
@@ -105,6 +163,17 @@ Examples:
   iphone settings set device-name Joshua-iPhone
   iphone coredevice probe --json
   iphone coredevice probe --json
+  iphone screenshot screen.png
+  iphone clipboard get
+  iphone clipboard get
+  iphone clipboard set copied
+  iphone app list --json
+  iphone app list --json
+  iphone app launch com.apple.Maps
+  iphone orientation rotate left
+  iphone orientation rotate left
+  iphone springboard icons --json
+  iphone springboard icons --json
   iphone sync music ~/Music --dry-run
   iphone -d ABC123 sync music ~/Music --dry-run
   iphone -d ABC123 sync music ~/Music

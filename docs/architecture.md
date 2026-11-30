@@ -27,6 +27,12 @@ and opens a connection into that stack. RSD runs over the tunnel through the
 minimal HTTP/2 and RemoteXPC framing; the discovered service map is name to
 port. The tunnel is owned by the command and its worker is joined on drop.
 
+Screenshots, clipboard, app list/launch and rotation use the same XPC framing
+with their RSD service names. A launch result reports the process token only;
+it does not claim an app-visible effect. A clipboard write is followed by a
+PULL and compared. SpringBoard icon state uses the paired Lockdown plist
+service and is read-only.
+
 Configuration settings use `com.apple.coredevice.configuration` actions with
 one invocation identifier per call. Getters feed readback verification; the
 Increase Contrast and Liquid Glass actions have no getter in the reference and

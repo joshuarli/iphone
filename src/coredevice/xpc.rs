@@ -547,14 +547,20 @@ pub fn coredevice_request(device_id: &str, feature: &str, action: Option<&str>, 
     request
 }
 
-pub fn coredevice_action_request(device_id: &str, action: &str, input: X, version: &str) -> X {
+pub fn coredevice_invoke_request(
+    device_id: &str,
+    feature: Option<&str>,
+    action: Option<&str>,
+    input: X,
+    version: &str,
+) -> X {
     let components: Vec<X> = version
         .split('.')
         .filter_map(|part| part.parse::<u64>().ok())
         .map(X::U64)
         .collect();
-    xdict(vec![
-        ("CoreDevice.CoreDeviceDDIProtocolVersion", X::I64(2)),
+    let mut request = xdict(vec![
+        ("CoreDevice.CoreDeviceDDIProtocolVersion", X::I64(if action.is_some() { 2 } else { 0 })),
         ("CoreDevice.action", X::Dict(BTreeMap::new())),
         (
             "CoreDevice.coreDeviceVersion",
@@ -567,8 +573,22 @@ pub fn coredevice_action_request(device_id: &str, action: &str, input: X, versio
         ("CoreDevice.deviceIdentifier", device_id.into()),
         ("CoreDevice.input", input),
         ("CoreDevice.invocationIdentifier", uuid::Uuid::new_v4().to_string().into()),
-        ("CoreDevice.actionIdentifier", action.into()),
-    ])
+    ]);
+    if let Some(feature) = feature {
+        if let X::Dict(dictionary) = &mut request {
+            dictionary.insert("CoreDevice.featureIdentifier".to_owned(), feature.into());
+        }
+    }
+    if let Some(action) = action {
+        if let X::Dict(dictionary) = &mut request {
+            dictionary.insert("CoreDevice.actionIdentifier".to_owned(), action.into());
+        }
+    }
+    request
+}
+
+pub fn coredevice_action_request(device_id: &str, action: &str, input: X, version: &str) -> X {
+    coredevice_invoke_request(device_id, None, Some(action), input, version)
 }
 
 pub fn stable_host_uuid() -> uuid::Uuid {

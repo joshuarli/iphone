@@ -24,6 +24,17 @@ pub enum CommandId {
     SettingsSet,
     CoreDevice,
     CoreDeviceProbe,
+    Screenshot,
+    Clipboard,
+    ClipboardGet,
+    ClipboardSet,
+    App,
+    AppList,
+    AppLaunch,
+    Orientation,
+    OrientationRotate,
+    Springboard,
+    SpringboardIcons,
     Sync,
     SyncMusic,
     SyncPhotos,
@@ -35,6 +46,7 @@ pub enum OptionId {
     Help,
     Version,
     Device,
+    Format,
     Json,
     DryRun,
     Verify,
@@ -84,6 +96,17 @@ const SETTINGS_GET_EXAMPLES: &[&str] = &["iphone settings get device-name"];
 const SETTINGS_SET_EXAMPLES: &[&str] = &["iphone settings set device-name Joshua-iPhone"];
 const COREDEVICE_EXAMPLES: &[&str] = &["iphone coredevice probe --json"];
 const COREDEVICE_PROBE_EXAMPLES: &[&str] = &["iphone coredevice probe --json"];
+const SCREENSHOT_EXAMPLES: &[&str] = &["iphone screenshot screen.png"];
+const CLIPBOARD_EXAMPLES: &[&str] = &["iphone clipboard get"];
+const CLIPBOARD_GET_EXAMPLES: &[&str] = &["iphone clipboard get"];
+const CLIPBOARD_SET_EXAMPLES: &[&str] = &["iphone clipboard set copied"];
+const APP_EXAMPLES: &[&str] = &["iphone app list --json"];
+const APP_LIST_EXAMPLES: &[&str] = &["iphone app list --json"];
+const APP_LAUNCH_EXAMPLES: &[&str] = &["iphone app launch com.apple.Maps"];
+const ORIENTATION_EXAMPLES: &[&str] = &["iphone orientation rotate left"];
+const ORIENTATION_ROTATE_EXAMPLES: &[&str] = &["iphone orientation rotate left"];
+const SPRINGBOARD_EXAMPLES: &[&str] = &["iphone springboard icons --json"];
+const SPRINGBOARD_ICONS_EXAMPLES: &[&str] = &["iphone springboard icons --json"];
 const SYNC_EXAMPLES: &[&str] = &["iphone sync music ~/Music --dry-run"];
 const MUSIC_EXAMPLES: &[&str] = &[
     "iphone -d ABC123 sync music ~/Music --dry-run",
@@ -134,6 +157,11 @@ pub fn root_spec() -> CommandSpec {
             device_spec(&inherited),
             settings_spec(&inherited),
             coredevice_spec(&inherited),
+            screenshot_spec(&inherited),
+            clipboard_spec(&inherited),
+            app_spec(&inherited),
+            orientation_spec(&inherited),
+            springboard_spec(&inherited),
             sync_spec(&inherited),
         ],
         examples: ROOT_EXAMPLES,
@@ -379,6 +407,156 @@ fn coredevice_spec(inherited: &[OptionSpec]) -> CommandSpec {
             &nested,
         )],
         COREDEVICE_EXAMPLES,
+        true,
+        inherited,
+    )
+}
+
+fn screenshot_spec(inherited: &[OptionSpec]) -> CommandSpec {
+    child(
+        CommandId::Screenshot,
+        "screenshot",
+        "Capture the phone's screen to a local file.",
+        vec![with_default(
+            value(
+                OptionId::Format,
+                None,
+                "format",
+                "FORMAT",
+                "image encoding: png or jpeg",
+                false,
+            ),
+            "png",
+        )],
+        vec![positional("PATH", true, "local file to write")],
+        Vec::new(),
+        SCREENSHOT_EXAMPLES,
+        false,
+        inherited,
+    )
+}
+
+fn clipboard_spec(inherited: &[OptionSpec]) -> CommandSpec {
+    let nested = inherited_options(inherited);
+    child(
+        CommandId::Clipboard,
+        "clipboard",
+        "Read or replace the phone's general clipboard.",
+        Vec::new(),
+        Vec::new(),
+        vec![
+            child(
+                CommandId::ClipboardGet,
+                "get",
+                "Print text from the phone's clipboard.",
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                CLIPBOARD_GET_EXAMPLES,
+                false,
+                &nested,
+            ),
+            child(
+                CommandId::ClipboardSet,
+                "set",
+                "Replace the phone's clipboard with text.",
+                Vec::new(),
+                vec![positional("TEXT", true, "text to place on the clipboard")],
+                Vec::new(),
+                CLIPBOARD_SET_EXAMPLES,
+                false,
+                &nested,
+            ),
+        ],
+        CLIPBOARD_EXAMPLES,
+        true,
+        inherited,
+    )
+}
+
+fn app_spec(inherited: &[OptionSpec]) -> CommandSpec {
+    let nested = inherited_options(inherited);
+    child(
+        CommandId::App,
+        "app",
+        "Inspect installed apps and launch one by bundle ID.",
+        Vec::new(),
+        Vec::new(),
+        vec![
+            child(
+                CommandId::AppList,
+                "list",
+                "List apps reported by the phone.",
+                vec![flag(OptionId::Json, None, "json", "print the app list as JSON", false)],
+                Vec::new(),
+                Vec::new(),
+                APP_LIST_EXAMPLES,
+                false,
+                &nested,
+            ),
+            child(
+                CommandId::AppLaunch,
+                "launch",
+                "Launch an installed app by bundle identifier.",
+                Vec::new(),
+                vec![positional("BUNDLE_ID", true, "bundle identifier to launch")],
+                Vec::new(),
+                APP_LAUNCH_EXAMPLES,
+                false,
+                &nested,
+            ),
+        ],
+        APP_EXAMPLES,
+        true,
+        inherited,
+    )
+}
+
+fn orientation_spec(inherited: &[OptionSpec]) -> CommandSpec {
+    let nested = inherited_options(inherited);
+    child(
+        CommandId::Orientation,
+        "orientation",
+        "Report and change the phone's orientation.",
+        Vec::new(),
+        Vec::new(),
+        vec![child(
+            CommandId::OrientationRotate,
+            "rotate",
+            "Rotate the phone and report the resulting state.",
+            Vec::new(),
+            vec![positional("DIRECTION", true, "left or right")],
+            Vec::new(),
+            ORIENTATION_ROTATE_EXAMPLES,
+            false,
+            &nested,
+        )],
+        ORIENTATION_EXAMPLES,
+        true,
+        inherited,
+    )
+}
+
+fn springboard_spec(inherited: &[OptionSpec]) -> CommandSpec {
+    let nested = inherited_options(inherited);
+    child(
+        CommandId::Springboard,
+        "springboard",
+        "Read home-screen state from SpringBoard Services.",
+        Vec::new(),
+        Vec::new(),
+        vec![child(
+            CommandId::SpringboardIcons,
+            "icons",
+            "Read the home-screen icon layout without changing it.",
+            vec![flag(OptionId::Json, None, "json", "print the icon state as JSON", false)],
+            Vec::new(),
+            Vec::new(),
+            SPRINGBOARD_ICONS_EXAMPLES,
+            false,
+            &nested,
+        )],
+        SPRINGBOARD_EXAMPLES,
         true,
         inherited,
     )

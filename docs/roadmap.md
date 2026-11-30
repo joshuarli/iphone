@@ -76,7 +76,7 @@ All items except the CTL-T/CTL-1/CTL-2 group share `src/cli/command.rs`, `src/cl
 ### Needs environment
 
 - Human visual check that a changed appearance, color filter, text size, or Reduce Motion looks right on the device. Command: `iphone settings set appearance dark` then look at the phone.
-- Personalized Developer Disk Image mounting and Developer Mode enablement (on-device restart and confirmation, possibly Apple's signing service). Record service availability, Developer Mode, mounted-image state, lock state, and exact iOS build before a CoreDevice qualification claim.
+- Personalized Developer Disk Image mounting and Developer Mode enablement (on-device restart and confirmation, possibly Apple's signing service). Record service availability, Developer Mode, mounted-image state, lock state, and exact iOS build before a CoreDevice qualification claim. Observed on 2026-11-29: `DeveloperModeStatus` was false and RSD advertised neither `com.apple.coredevice.configuration`, `com.apple.coredevice.screencaptureservice`, `com.apple.coredevice.pasteboardservice`, `com.apple.coredevice.appservice` nor `com.apple.coredevice.devicecontrol`, so CTL-4/5/6/7 effect proofs are blocked here. Re-run `iphone settings get developer-mode` and `iphone coredevice probe --json` after setup; then `iphone settings set appearance dark`, `iphone screenshot screen.png`, `iphone clipboard set copied` and `iphone clipboard get`.
 - Xcode Device Hub interaction under daily use: camera/microphone conflict, Phone or FaceTime interruption. Not available to this CLI's offline tests.
 - A locally installed shortcut suitable for the launch spike; if none is installed, CTL-6 parks with that cause.
 - iOS versions other than 27.2.1; no other device is attached here.

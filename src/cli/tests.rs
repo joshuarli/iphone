@@ -1,4 +1,7 @@
-use super::{Cli, Command, CoreDeviceAction, DeviceAction, SettingsAction, SyncTarget, command, execute, help, parse, version};
+use super::{
+    AppAction, Cli, ClipboardAction, Command, CoreDeviceAction, DeviceAction, OrientationAction,
+    SettingsAction, SpringboardAction, SyncTarget, command, execute, help, parse, version,
+};
 use crate::cli::command::{BIN, CommandId, CommandSpec, OptionId, OptionSpec};
 use crate::cli::error::ParseError;
 use crate::cli::parse::Invocation;
@@ -53,6 +56,17 @@ fn top_level_help_has_complete_reference_in_a_fixed_order() {
         "      set\n",
         "  coredevice\n",
         "      probe\n",
+        "  screenshot\n",
+        "  clipboard\n",
+        "      get\n",
+        "      set\n",
+        "  app\n",
+        "      list\n",
+        "      launch\n",
+        "  orientation\n",
+        "      rotate\n",
+        "  springboard\n",
+        "      icons\n",
         "  sync\n",
         "      music\n",
         "      photos\n",
@@ -273,6 +287,55 @@ fn coredevice_probe_parses_with_json() {
 }
 
 #[test]
+fn device_control_commands_parse_their_arguments() {
+    let Invocation::Run(Cli { command, .. }) = parse_args(&["screenshot", "screen.png"]).unwrap()
+    else {
+        panic!("expected screenshot");
+    };
+    match command {
+        Command::Screenshot { path, format } => {
+            assert_eq!(path, PathBuf::from("screen.png"));
+            assert_eq!(format, "png");
+        }
+        _ => panic!("expected screenshot"),
+    }
+    let Invocation::Run(Cli { command, .. }) =
+        parse_args(&["screenshot", "screen.jpg", "--format=jpeg"]).unwrap()
+    else {
+        panic!("expected screenshot with format");
+    };
+    assert!(matches!(command, Command::Screenshot { format, .. } if format == "jpeg"));
+
+    let Invocation::Run(Cli { command, .. }) = parse_args(&["clipboard", "set", "copied"]).unwrap()
+    else {
+        panic!("expected clipboard set");
+    };
+    assert!(matches!(command, Command::Clipboard { action: ClipboardAction::Set { text } } if text == "copied"));
+    assert!(matches!(
+        parse_args(&["clipboard", "get"]),
+        Ok(Invocation::Run(Cli { command: Command::Clipboard { action: ClipboardAction::Get }, .. }))
+    ));
+
+    let Invocation::Run(Cli { command, .. }) = parse_args(&["app", "launch", "com.apple.Maps"]).unwrap()
+    else {
+        panic!("expected app launch");
+    };
+    assert!(matches!(command, Command::App { action: AppAction::Launch { bundle_id } } if bundle_id == "com.apple.Maps"));
+    assert!(matches!(
+        parse_args(&["app", "list", "--json"]),
+        Ok(Invocation::Run(Cli { command: Command::App { action: AppAction::List { json: true } }, .. }))
+    ));
+    assert!(matches!(
+        parse_args(&["orientation", "rotate", "left"]),
+        Ok(Invocation::Run(Cli { command: Command::Orientation { action: OrientationAction::Rotate { direction } }, .. })) if direction == "left"
+    ));
+    assert!(matches!(
+        parse_args(&["springboard", "icons", "--json"]),
+        Ok(Invocation::Run(Cli { command: Command::Springboard { action: SpringboardAction::Icons { json: true } }, .. }))
+    ));
+}
+
+#[test]
 fn equals_forms_short_clusters_and_double_dash_work() {
     let Invocation::Run(Cli { device, .. }) =
         parse_args(&["--device=ABC123", "sync", "music", "/Music"]).expect("equals form parses")
@@ -393,13 +456,17 @@ fn metadata_is_complete_and_collision_free() {
     for id in [
         CommandId::Root, CommandId::Device, CommandId::DeviceList, CommandId::DeviceBattery, CommandId::Settings,
         CommandId::SettingsList, CommandId::SettingsGet, CommandId::SettingsSet,
-        CommandId::CoreDevice, CommandId::CoreDeviceProbe, CommandId::Sync,
+        CommandId::CoreDevice, CommandId::CoreDeviceProbe, CommandId::Screenshot,
+        CommandId::Clipboard, CommandId::ClipboardGet, CommandId::ClipboardSet,
+        CommandId::App, CommandId::AppList, CommandId::AppLaunch,
+        CommandId::Orientation, CommandId::OrientationRotate,
+        CommandId::Springboard, CommandId::SpringboardIcons, CommandId::Sync,
         CommandId::SyncMusic, CommandId::SyncPhotos, CommandId::SyncPhotosPull,
     ] {
         assert!(command_ids.contains(&id), "{id:?} is missing from the schema");
     }
     for id in [
-        OptionId::Help, OptionId::Version, OptionId::Device, OptionId::Json,
+        OptionId::Help, OptionId::Version, OptionId::Device, OptionId::Format, OptionId::Json,
         OptionId::DryRun, OptionId::Verify, OptionId::AllowEmpty,
     ] {
         assert!(option_ids.contains(&id), "{id:?} is missing from the schema");

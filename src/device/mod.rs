@@ -2,6 +2,7 @@ pub mod afc;
 pub mod diagnostics;
 pub mod lockdown;
 pub mod pairing;
+pub mod springboard;
 pub mod stream;
 pub mod sync_lock;
 pub mod usbmuxd;
@@ -113,6 +114,10 @@ impl ConnectedDevice {
     /// The native Music transaction service.
     pub fn atc(&mut self, timeout: Duration) -> Result<Stream> {
         self.open_service("com.apple.atc", timeout)
+    }
+
+    pub fn springboard_stream(&mut self) -> Result<Stream> {
+        self.open_service("com.apple.springboardservices", Duration::from_secs(30))
     }
 
     pub fn diagnostics_stream(&mut self) -> Result<Stream> {

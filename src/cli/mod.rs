@@ -27,6 +27,11 @@ pub enum Command {
     Device { action: Option<DeviceAction> },
     Settings { action: SettingsAction },
     CoreDevice { action: CoreDeviceAction },
+    Screenshot { path: PathBuf, format: String },
+    Clipboard { action: ClipboardAction },
+    App { action: AppAction },
+    Orientation { action: OrientationAction },
+    Springboard { action: SpringboardAction },
     Sync { target: SyncTarget },
 }
 
@@ -46,6 +51,28 @@ pub enum SettingsAction {
 #[derive(Debug)]
 pub enum CoreDeviceAction {
     Probe { json: bool },
+}
+
+#[derive(Debug)]
+pub enum ClipboardAction {
+    Get,
+    Set { text: String },
+}
+
+#[derive(Debug)]
+pub enum AppAction {
+    List { json: bool },
+    Launch { bundle_id: String },
+}
+
+#[derive(Debug)]
+pub enum OrientationAction {
+    Rotate { direction: String },
+}
+
+#[derive(Debug)]
+pub enum SpringboardAction {
+    Icons { json: bool },
 }
 
 #[derive(Debug)]

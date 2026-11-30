@@ -68,6 +68,21 @@ pub fn run(cli: Cli) -> Result<(), AppError> {
         Command::CoreDevice { action } => match action {
             CoreDeviceAction::Probe { json } => coredevice_probe(device, json),
         },
+        Command::Screenshot { path, format } => screenshot(&path, &format, device),
+        Command::Clipboard { action } => match action {
+            crate::cli::ClipboardAction::Get => clipboard_get(device),
+            crate::cli::ClipboardAction::Set { text } => clipboard_set(device, &text),
+        },
+        Command::App { action } => match action {
+            crate::cli::AppAction::List { json } => app_list(device, json),
+            crate::cli::AppAction::Launch { bundle_id } => app_launch(device, &bundle_id),
+        },
+        Command::Orientation { action } => match action {
+            crate::cli::OrientationAction::Rotate { direction } => orientation_rotate(device, &direction),
+        },
+        Command::Springboard { action } => match action {
+            crate::cli::SpringboardAction::Icons { json } => springboard_icons(device, json),
+        },
         Command::Sync { target } => match target {
             SyncTarget::Music { source, dry_run, verify, allow_empty } => {
                 sync(&source, device, dry_run, verify, allow_empty)
@@ -223,6 +238,120 @@ fn settings_set(device_udid: Option<&str>, key: &str, value: &str, json: bool) -
         .is_some_and(|note| note.contains("no getter") || note.contains("readback verification is unavailable"));
     if outcome.applied && !outcome.verified && !unverified_without_getter {
         return Err(AppError::new(5, anyhow::anyhow!("{} was written but readback differs", key)));
+    }
+    Ok(())
+}
+
+fn screenshot(path: &std::path::Path, format: &str, device_udid: Option<&str>) -> Result<(), AppError> {
+    let mut device = ConnectedDevice::discover(device_udid).map_err(|e| AppError::new(3, e))?;
+    let core = crate::coredevice::CoreDevice::open(&mut device).map_err(|e| AppError::new(3, e))?;
+    let mut service = crate::coredevice::services::CoreService::open(
+        &core,
+        crate::coredevice::services::SCREENSHOT_SERVICE,
+    )
+    .map_err(|e| AppError::new(3, e))?;
+    let bytes = service.screenshot(format).map_err(|e| AppError::new(3, e))?;
+    if !crate::coredevice::services::image_header_is_valid(&bytes, format) {
+        return Err(AppError::new(3, anyhow::anyhow!("screenshot did not have a {format} header")));
+    }
+    std::fs::write(path, &bytes).map_err(|e| AppError::new(1, e))?;
+    println!("{}\t{} bytes\t{format}", path.display(), bytes.len());
+    Ok(())
+}
+
+fn clipboard_get(device_udid: Option<&str>) -> Result<(), AppError> {
+    let mut device = ConnectedDevice::discover(device_udid).map_err(|e| AppError::new(3, e))?;
+    let core = crate::coredevice::CoreDevice::open(&mut device).map_err(|e| AppError::new(3, e))?;
+    let mut service = crate::coredevice::services::CoreService::open(
+        &core,
+        crate::coredevice::services::PASTEBOARD_SERVICE,
+    )
+    .map_err(|e| AppError::new(3, e))?;
+    match service.clipboard_get().map_err(|e| AppError::new(3, e))? {
+        Some(text) => println!("{text}"),
+        None => println!("The phone reported no text on its clipboard."),
+    }
+    Ok(())
+}
+
+fn clipboard_set(device_udid: Option<&str>, text: &str) -> Result<(), AppError> {
+    let mut device = ConnectedDevice::discover(device_udid).map_err(|e| AppError::new(3, e))?;
+    let core = crate::coredevice::CoreDevice::open(&mut device).map_err(|e| AppError::new(3, e))?;
+    let mut service = crate::coredevice::services::CoreService::open(
+        &core,
+        crate::coredevice::services::PASTEBOARD_SERVICE,
+    )
+    .map_err(|e| AppError::new(3, e))?;
+    service.clipboard_set(text).map_err(|e| AppError::new(3, e))?;
+    let observed = service.clipboard_get().map_err(|e| AppError::new(3, e))?;
+    if observed.as_deref() != Some(text) {
+        return Err(AppError::new(5, anyhow::anyhow!("clipboard write was not confirmed by readback")));
+    }
+    println!("Clipboard set and read back ({} bytes).", text.len());
+    Ok(())
+}
+
+fn app_list(device_udid: Option<&str>, json: bool) -> Result<(), AppError> {
+    let mut device = ConnectedDevice::discover(device_udid).map_err(|e| AppError::new(3, e))?;
+    let core = crate::coredevice::CoreDevice::open(&mut device).map_err(|e| AppError::new(3, e))?;
+    let mut service = crate::coredevice::services::CoreService::open(
+        &core,
+        crate::coredevice::services::APP_SERVICE,
+    )
+    .map_err(|e| AppError::new(3, e))?;
+    let value = crate::coredevice::xpc::to_json(&service.app_list().map_err(|e| AppError::new(3, e))?);
+    if json {
+        println!("{}", serde_json::to_string_pretty(&value).map_err(|e| AppError::new(1, e))?);
+    } else {
+        match value {
+            serde_json::Value::Array(items) => {
+                for item in items {
+                    println!("{item}");
+                }
+            }
+            other => println!("{other}"),
+        }
+    }
+    Ok(())
+}
+
+fn app_launch(device_udid: Option<&str>, bundle_id: &str) -> Result<(), AppError> {
+    let mut device = ConnectedDevice::discover(device_udid).map_err(|e| AppError::new(3, e))?;
+    let core = crate::coredevice::CoreDevice::open(&mut device).map_err(|e| AppError::new(3, e))?;
+    let mut service = crate::coredevice::services::CoreService::open(
+        &core,
+        crate::coredevice::services::APP_SERVICE,
+    )
+    .map_err(|e| AppError::new(3, e))?;
+    let token = service.app_launch(bundle_id).map_err(|e| AppError::new(3, e))?;
+    println!("{}", crate::coredevice::xpc::to_json(&token));
+    println!("Launch accepted; app-visible effect was not verified.");
+    Ok(())
+}
+
+fn orientation_rotate(device_udid: Option<&str>, direction: &str) -> Result<(), AppError> {
+    let mut device = ConnectedDevice::discover(device_udid).map_err(|e| AppError::new(3, e))?;
+    let core = crate::coredevice::CoreDevice::open(&mut device).map_err(|e| AppError::new(3, e))?;
+    let mut service = crate::coredevice::services::CoreService::open(
+        &core,
+        crate::coredevice::services::ORIENTATION_SERVICE,
+    )
+    .map_err(|e| AppError::new(3, e))?;
+    let state = service.orientation_rotate(direction).map_err(|e| AppError::new(3, e))?;
+    println!("{}", crate::coredevice::xpc::to_json(&state));
+    Ok(())
+}
+
+fn springboard_icons(device_udid: Option<&str>, json: bool) -> Result<(), AppError> {
+    let mut device = ConnectedDevice::discover(device_udid).map_err(|e| AppError::new(3, e))?;
+    let stream = device.springboard_stream().map_err(|e| AppError::new(3, e))?;
+    let mut client = crate::device::springboard::SpringBoard::new(stream);
+    let value = client.icon_state().map_err(|e| AppError::new(3, e))?;
+    let output = crate::settings::value_to_json(&value);
+    if json {
+        println!("{}", serde_json::to_string_pretty(&output).map_err(|e| AppError::new(1, e))?);
+    } else {
+        println!("{output}");
     }
     Ok(())
 }

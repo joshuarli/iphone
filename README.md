@@ -13,6 +13,10 @@ Local USB or Wi-Fi workflows for one paired iPhone:
   the phone advertises through RSD.
 - `device battery` reports the phone's gas-gauge dictionary without inventing
   fields the device did not send.
+- `springboard icons` reads the home-screen layout; it never writes it.
+- `screenshot`, `clipboard`, `app` and `orientation` use CoreDevice services.
+  They fail with exit 3 when RSD does not advertise the service; the qualified
+  phone had Developer Mode off and advertised none of them.
 
 USB needs the phone unlocked and trusted. Wi-Fi needs Wi-Fi sync already enabled
 in Finder and the phone on the same network; this tool does not automate Finder.
@@ -40,6 +44,7 @@ iphone -d <UDID> settings get device-name
 iphone -d <UDID> settings set device-name Joshua-iPhone
 iphone coredevice probe --json
 iphone device battery --json
+iphone springboard icons --json
 iphone -d <UDID> sync music "$HOME/Music" --dry-run
 iphone -d <UDID> sync music "$HOME/Music"
 iphone -d <UDID> sync music "$HOME/Music" --verify

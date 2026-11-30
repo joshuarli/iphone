@@ -2,7 +2,10 @@
 
 use crate::cli::command::{self, CommandId, CommandSpec, OptionId};
 use crate::cli::error::ParseError;
-use crate::cli::{Cli, Command, CoreDeviceAction, DeviceAction, SettingsAction, SyncTarget};
+use crate::cli::{
+    AppAction, Cli, ClipboardAction, Command, CoreDeviceAction, DeviceAction, OrientationAction,
+    SettingsAction, SpringboardAction, SyncTarget,
+};
 use lexopt::{Arg, Parser};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{OsStr, OsString};
@@ -263,6 +266,57 @@ fn build_cli(root: &CommandSpec, state: &ParseState) -> Result<Cli, ParseError> 
         CommandId::CoreDevice => unreachable!("coredevice requires a nested command"),
         CommandId::CoreDeviceProbe => Command::CoreDevice {
             action: CoreDeviceAction::Probe { json: state.flags.contains(&OptionId::Json) },
+        },
+        CommandId::Screenshot => {
+            let path = utf8(
+                state.positionals.first().expect("path is required"),
+                &positional_name(leaf),
+                leaf,
+                state,
+            )?;
+            let format = match state.values.get(&OptionId::Format) {
+                Some(values) => utf8(values.first().expect("format has one value"), "FORMAT", leaf, state)?,
+                None => "png".to_owned(),
+            };
+            Command::Screenshot { path: PathBuf::from(path), format }
+        }
+        CommandId::Clipboard => unreachable!("clipboard requires a nested command"),
+        CommandId::ClipboardGet => Command::Clipboard { action: ClipboardAction::Get },
+        CommandId::ClipboardSet => {
+            let text = utf8(
+                state.positionals.first().expect("text is required"),
+                &positional_name(leaf),
+                leaf,
+                state,
+            )?;
+            Command::Clipboard { action: ClipboardAction::Set { text } }
+        }
+        CommandId::App => unreachable!("app requires a nested command"),
+        CommandId::AppList => Command::App {
+            action: AppAction::List { json: state.flags.contains(&OptionId::Json) },
+        },
+        CommandId::AppLaunch => {
+            let bundle_id = utf8(
+                state.positionals.first().expect("bundle id is required"),
+                &positional_name(leaf),
+                leaf,
+                state,
+            )?;
+            Command::App { action: AppAction::Launch { bundle_id } }
+        }
+        CommandId::Orientation => unreachable!("orientation requires a nested command"),
+        CommandId::OrientationRotate => {
+            let direction = utf8(
+                state.positionals.first().expect("direction is required"),
+                &positional_name(leaf),
+                leaf,
+                state,
+            )?;
+            Command::Orientation { action: OrientationAction::Rotate { direction } }
+        }
+        CommandId::Springboard => unreachable!("springboard requires a nested command"),
+        CommandId::SpringboardIcons => Command::Springboard {
+            action: SpringboardAction::Icons { json: state.flags.contains(&OptionId::Json) },
         },
         CommandId::Sync => unreachable!("sync requires a nested command"),
         CommandId::SyncMusic => {

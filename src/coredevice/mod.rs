@@ -1,6 +1,7 @@
 //! Synchronous CoreDevice transport: CoreDeviceProxy, CDTunnel, RSD and XPC.
 
 pub mod configuration;
+pub mod services;
 pub mod tunnel;
 pub mod xpc;
 
