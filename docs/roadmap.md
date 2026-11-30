@@ -5,7 +5,7 @@ This is the single plan for this repository: all current and future work, and th
 ## Status
 
 - State: `winding down`. Campaign: **USB device control**. Slice in progress: none.
-- Last accepted revision: `696e0de`. Integration branch green: `cargo test` 147 passed, 0 failed; `cargo tree | rg 'tokio|symphonia|ffmpeg'` empty.
+- Last accepted revision: `ccd2a1e`. Integration branch green: `cargo test` 147 passed, 0 failed; `cargo tree | rg 'tokio|symphonia|ffmpeg'` empty.
 - Accepted slices: CTL-1, CTL-T, CTL-2, CTL-3, CTL-4, CTL-5, CTL-6.
 - Parked: **CTL-7** (HID) — the HID and display-service media services are not advertised on the qualified phone (Developer Mode off, iOS 27.2.1). Retry condition: `iphone settings get developer-mode` reports true and `iphone coredevice probe --json` lists the HID services; then prove the display-session lifecycle before sending input.
 - Hardware qualified here: paired iPhone `00008120-00182C5002FB601E` ("Josh's iPhone"), iOS 27.2.1, over USB. `device list`, `settings get`, bounded `settings set` with restore, `device battery`, `coredevice probe` and `springboard icons` passed on it.
