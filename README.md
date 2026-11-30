@@ -84,6 +84,9 @@ Photos pull flags:
 - `--dry-run` prints the plan without creating the destination or moving media.
 - `--verify` hashes local files and rereads phone media to catch corruption and
   same-size changes.
+- `--metadata` copies `/PhotoData/Photos.sqlite` read-only and writes
+  `photos-metadata.json` in the archive with favorites and user-album membership
+  keyed by DCIM-relative path. A dry run reports counts without writing it.
 
 Ctrl-C stops after the current file and keeps saved files; a second Ctrl-C forces
 exit. The shell reports 130 for SIGINT or 143 for SIGTERM. Re-running resumes.

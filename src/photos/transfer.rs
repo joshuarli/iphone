@@ -42,13 +42,13 @@ pub struct TransferResult {
     pub sha256: String,
 }
 
-struct TempFile {
+pub(crate) struct TempFile {
     path: PathBuf,
     file: Option<File>,
 }
 
 impl TempFile {
-    fn create(parent: &Path) -> Result<Self> {
+    pub(crate) fn create(parent: &Path) -> Result<Self> {
         fs::create_dir_all(parent).with_context(|| format!("creating {}", parent.display()))?;
         let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
         let sequence = TRANSFER_SEQUENCE.fetch_add(1, Ordering::SeqCst);
@@ -63,11 +63,11 @@ impl TempFile {
         Ok(Self { path, file: Some(file) })
     }
 
-    fn file(&mut self) -> Result<&mut File> {
+    pub(crate) fn file(&mut self) -> Result<&mut File> {
         self.file.as_mut().context("temporary export file already consumed")
     }
 
-    fn publish(mut self, destination: &Path) -> Result<()> {
+    pub(crate) fn publish(mut self, destination: &Path) -> Result<()> {
         let mut file = self.file.take().context("temporary export file already consumed")?;
         file.flush().context("flushing exported file")?;
         file.sync_all().context("syncing exported file")?;

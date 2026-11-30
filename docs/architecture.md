@@ -68,12 +68,18 @@ can repair or delete them.
 Mac destination is an archive, not an authoritative source. Enumeration walks
 the AFC `DCIM` tree recursively. A resource is its source-relative path plus
 size, mtime and birthtime; no Photos asset ID is invented from a filename. Live
-Photo movies and RAW/JPEG companions stay separate resources. Albums, captions,
-favorites, edit history, rendered effects and locked content are not exposed by
-AFC and are not claimed.
+Photo movies and RAW/JPEG companions stay separate resources. Captions, edit
+history, rendered effects and locked content are not claimed. With `--metadata`,
+favorites and user-album membership are read from a copy of `Photos.sqlite` and
+written to a versioned sidecar (`photos-metadata.json`, version 1); no other
+library metadata is inferred.
 
-The pull path has no ATC session, staging write, delete or database access. Its
-read-only source trait exposes enumeration, stat and streaming reads only.
+The pull path has no ATC session, staging write or delete. Its read-only source
+trait exposes enumeration, stat and streaming reads only. Metadata capture is a
+separate read of `/PhotoData/Photos.sqlite` (and its WAL/SHM side files) into the
+private host scratch directory; the copy is parsed with SQLite on the host and
+never written back to the phone. Join-table and ZASSET columns are resolved by
+name, and only `ZGENERICALBUM.ZKIND = 2` rows count as user albums.
 Bytes stream in bounded chunks to a uniquely owned temporary file under
 `<destination>/DCIM`, are hashed on the host, and are checked against source
 size and identity before and after the read. Publication uses `hard_link` from

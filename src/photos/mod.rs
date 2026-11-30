@@ -1,3 +1,4 @@
+pub mod metadata;
 pub mod pull;
 pub mod plan;
 pub mod source;

@@ -91,6 +91,14 @@ sync with no USB cable:
 
 Music over Wi-Fi has not been exercised on hardware.
 
+## Photo metadata sidecar
+
+Offline tests cover favorites, trashed-asset exclusion, user-album filtering by
+`ZKIND`, DCIM path normalization and asset-album join tables whose numbered
+columns do not share a prefix. The `--metadata` path has not been exercised on
+hardware yet; it needs a paired device whose `/PhotoData/Photos.sqlite` is
+readable over AFC.
+
 ## Known limits
 
 - The signer implements one recovered fixed-host profile; a different Grappa

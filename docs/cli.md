@@ -161,6 +161,7 @@ Commands:
             Options:
               --dry-run  print the plan without creating the destination or transferring media
               --verify  hash local and phone media before planning
+              --metadata  export favorites and album membership alongside the archive
             Example: iphone -d ABC123 sync photos pull ~/Pictures/Archive --dry-run
         Example: iphone sync photos pull ~/Pictures/Archive
     Example: iphone sync music ~/Music --dry-run

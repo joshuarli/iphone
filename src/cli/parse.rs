@@ -368,6 +368,7 @@ fn build_cli(root: &CommandSpec, state: &ParseState) -> Result<Cli, ParseError> 
                     destination: PathBuf::from(destination),
                     dry_run: state.flags.contains(&OptionId::DryRun),
                     verify: state.flags.contains(&OptionId::Verify),
+                    metadata: state.flags.contains(&OptionId::Metadata),
                 },
             }
         }

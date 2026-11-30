@@ -94,6 +94,7 @@ pub enum SyncTarget {
         destination: PathBuf,
         dry_run: bool,
         verify: bool,
+        metadata: bool,
     },
 }
 

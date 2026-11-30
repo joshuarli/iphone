@@ -80,7 +80,7 @@ fn top_level_help_has_complete_reference_in_a_fixed_order() {
         assert!(found > last, "out of order: {block:?}");
         last = found;
     }
-    for spelling in ["-h, --help", "-d, --device <UDID>", "--version", "--json", "--dry-run", "--verify", "--allow-empty", "<SOURCE>", "<DESTINATION>", "<KEY>", "<VALUE>", "(required)"] {
+    for spelling in ["-h, --help", "-d, --device <UDID>", "--version", "--json", "--dry-run", "--verify", "--allow-empty", "--metadata", "<SOURCE>", "<DESTINATION>", "<KEY>", "<VALUE>", "(required)"] {
         assert!(text.contains(spelling), "missing {spelling:?}");
     }
     assert_eq!(text.matches("--device <UDID>").count(), 1, "inherited options must appear once");
@@ -203,6 +203,19 @@ fn command_routes_use_one_selected_device_in_either_position() {
 }
 
 #[test]
+fn photos_pull_parses_the_metadata_flag() {
+    let Invocation::Run(Cli { command, .. }) = parse_args(&[
+        "sync", "photos", "pull", "/Pictures", "--metadata",
+    ]).expect("pull parses") else {
+        panic!("expected a command");
+    };
+    match command {
+        Command::Sync { target: SyncTarget::PhotosPull { metadata, .. } } => assert!(metadata),
+        _ => panic!("expected photos pull"),
+    }
+}
+
+#[test]
 fn nested_photos_pull_parses_with_its_own_flags() {
     let Invocation::Run(Cli { device, command }) = parse_args(&[
         "-d", "ABC123", "sync", "photos", "pull", "/Pictures", "--dry-run", "--verify",
@@ -211,9 +224,10 @@ fn nested_photos_pull_parses_with_its_own_flags() {
     };
     assert_eq!(device.as_deref(), Some("ABC123"));
     match command {
-        Command::Sync { target: SyncTarget::PhotosPull { destination, dry_run, verify } } => {
+        Command::Sync { target: SyncTarget::PhotosPull { destination, dry_run, verify, metadata } } => {
             assert_eq!(destination, PathBuf::from("/Pictures"));
             assert!(dry_run && verify);
+            assert!(!metadata);
         }
         _ => panic!("expected photos pull"),
     }

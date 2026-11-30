@@ -55,6 +55,7 @@ pub enum OptionId {
     DryRun,
     Verify,
     AllowEmpty,
+    Metadata,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -693,6 +694,13 @@ fn photos_spec(inherited: &[OptionSpec]) -> CommandSpec {
                     None,
                     "verify",
                     "hash local and phone media before planning",
+                    false,
+                ),
+                flag(
+                    OptionId::Metadata,
+                    None,
+                    "metadata",
+                    "export favorites and album membership alongside the archive",
                     false,
                 ),
             ],

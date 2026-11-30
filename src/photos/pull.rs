@@ -1,5 +1,6 @@
 use std::{
     fs,
+    io::Write,
     path::Path,
     sync::atomic::Ordering,
     time::Instant,
@@ -16,10 +17,11 @@ use crate::{
 use super::{
     INTERRUPTED, SIGNAL, cancelled,
     hex_hash,
+    metadata,
     plan::{self, Action, Plan},
     source::{AfcSource, Enumeration, ReadOnlySource},
     state::{ExportState, ExportedResource},
-    transfer::{Cancellation, hash_local, transfer},
+    transfer::{Cancellation, TempFile, hash_local, transfer},
 };
 
 const AFC_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
@@ -155,44 +157,79 @@ enum Connection {
     },
 }
 
-pub fn run(destination: &Path, device_udid: Option<&str>, dry_run: bool, verify: bool) -> Result<(), AppError> {
+impl Connection {
+    fn afc_mut(&mut self) -> &mut Afc {
+        match self {
+            Self::DryRun { afc } => afc,
+            Self::Live { afc, .. } => afc,
+        }
+    }
+}
+
+pub fn run(
+    destination: &Path,
+    device_udid: Option<&str>,
+    dry_run: bool,
+    verify: bool,
+    metadata_requested: bool,
+) -> Result<(), AppError> {
     let started = Instant::now();
-    let (connection, mut state, udid) = match discover(destination, device_udid, dry_run) {
+    let (mut connection, mut state, udid) = match discover(destination, device_udid, dry_run) {
         Ok(value) => value,
         Err(error) => return Err(AppError::new(if dry_run { 4 } else { 3 }, error)),
     };
     let mut summary = Summary::default();
     let cancel = Cancellation::new();
+    let _guard = match SignalGuard::install() {
+        Ok(guard) => guard,
+        Err(error) => return Err(AppError::new(1, error)),
+    };
 
-    let result = match connection {
-        Connection::DryRun { mut afc } => {
-            let mut source = AfcSource::new(&mut afc);
+    let result = match &mut connection {
+        Connection::DryRun { afc } => {
+            let mut source = AfcSource::new(afc);
             dry_run_pass(&mut source, &state, &udid, destination, verify, &mut summary)
         }
-        Connection::Live { _device, mut afc, _lock } => {
-            let guard = match SignalGuard::install() {
-                Ok(guard) => guard,
-                Err(error) => return Err(AppError::new(1, error)),
-            };
-            let result = {
-                let mut source = AfcSource::new(&mut afc);
-                live_pass(
-                    &mut source,
-                    &mut state,
-                    &udid,
-                    destination,
-                    verify,
-                    &cancel,
-                    &mut summary,
-                )
-            };
-            drop(guard);
-            result
+        Connection::Live { afc, .. } => {
+            let mut source = AfcSource::new(afc);
+            live_pass(
+                &mut source,
+                &mut state,
+                &udid,
+                destination,
+                verify,
+                &cancel,
+                &mut summary,
+            )
         }
     };
 
     match result {
         Ok(()) => {
+            if metadata_requested {
+                let scratch = crate::state::application_support()?.join("scratch");
+                let index = metadata::capture(connection.afc_mut(), &scratch, &cancel)
+                    .map_err(|error| AppError::new(4, error))?;
+                let favorites = index.favorites.len();
+                let albums = index.albums.len();
+                if dry_run {
+                    println!(
+                        "Metadata: {favorites} favorite(s) and {albums} album member(s); no file was written."
+                    );
+                } else {
+                    let path = destination.join("photos-metadata.json");
+                    let json = serde_json::to_string_pretty(&index)
+                        .context("encoding photo metadata")?;
+                    let mut temporary = TempFile::create(destination)?;
+                    temporary.file()?.write_all(json.as_bytes())
+                        .context("writing photo metadata sidecar")?;
+                    temporary.publish(&path)?;
+                    println!(
+                        "Metadata: wrote {} with {favorites} favorite(s) and {albums} album member(s).",
+                        path.display()
+                    );
+                }
+            }
             print_summary(&summary, started.elapsed());
             if summary.failures > 0 || summary.conflicts > 0 {
                 return Err(AppError::new(5, anyhow::anyhow!(
