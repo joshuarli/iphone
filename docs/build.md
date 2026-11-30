@@ -1,5 +1,8 @@
 # Build
 
+The tool targets macOS and iOS 27 only. `sync` refuses a phone on any other iOS
+version.
+
 ```sh
 cargo build --release
 cargo test

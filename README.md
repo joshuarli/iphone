@@ -12,8 +12,9 @@ jailbreak, companion app, cloud service, subscription, or daemon.
 
 ## Get it
 
-Requires macOS and a paired iPhone. Build from source with
-`cargo build --release`; see [docs/build.md](docs/build.md) for details.
+Requires macOS and a paired iPhone running iOS 27. Only those platforms are
+supported. Build from source with `cargo build --release`; see
+[docs/build.md](docs/build.md) for details.
 
 ## Run it
 

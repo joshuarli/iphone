@@ -15,8 +15,7 @@ const PREFS: &str = "iTunes_Control/iTunes/iTunesPrefs";
 const PREFS_BYTES: usize = 1232;
 const MAX_DB: usize = 64 * 1024 * 1024;
 const MAX_WAL: usize = 256 * 1024 * 1024;
-const USER_VERSION_FLOOR: u32 = 2_350_000;
-const USER_VERSION_CEILING: u32 = 2_410_000;
+const USER_VERSION: u32 = 2_410_000;
 const MAX_ROWS: usize = 500_000;
 
 #[derive(Clone, Debug)]
@@ -27,27 +26,15 @@ pub struct LibraryIdentity {
 }
 
 pub fn parse_prefs(input: &[u8]) -> Result<LibraryIdentity> {
-    ensure!(input.len() <= 1024 * 1024, "copied preferences exceed the 1 MiB input limit");
-    let owned = if input.starts_with(b"frpd") {
-        input.to_vec()
-    } else {
-        let value: plist::Value = plist::from_bytes(input).context("preferences are not frpd or a plist")?;
-        value.as_dictionary()
-            .and_then(|d| d.get("iPodPrefs"))
-            .and_then(plist::Value::as_data)
-            .context("preference plist has no iPodPrefs data")?
-            .to_vec()
-    };
-    let raw = owned.as_slice();
-    ensure!(raw.len() == PREFS_BYTES, "raw preferences must contain exactly 1232 bytes");
-    ensure!(&raw[..4] == b"frpd", "raw preference magic is invalid");
+    ensure!(input.len() == PREFS_BYTES, "raw preferences must contain exactly 1232 bytes");
+    ensure!(&input[..4] == b"frpd", "raw preference magic is invalid");
     ensure!(
-        u16::from_le_bytes([raw[4], raw[5]]) == 1 && u16::from_le_bytes([raw[6], raw[7]]) == 25,
+        u16::from_le_bytes([input[4], input[5]]) == 1 && u16::from_le_bytes([input[6], input[7]]) == 25,
         "raw preference version must be 1.25"
     );
-    ensure!(raw[8] == 1, "raw preferences are not configured");
-    let catalog_id = u64::from_le_bytes(raw[12..20].try_into()?);
-    let user_id = u64::from_le_bytes(raw[20..28].try_into()?);
+    ensure!(input[8] == 1, "raw preferences are not configured");
+    let catalog_id = u64::from_le_bytes(input[12..20].try_into()?);
+    let user_id = u64::from_le_bytes(input[20..28].try_into()?);
     ensure!(catalog_id != 0 && user_id != 0, "library identity components must be nonzero");
     let library_id = catalog_id ^ user_id;
     ensure!(library_id != 0, "derived library identity must be nonzero");
@@ -181,8 +168,8 @@ impl Catalogue {
             .context("opening the copied MediaLibrary database")?;
         let user_version: u32 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
         ensure!(
-            (USER_VERSION_FLOOR..=USER_VERSION_CEILING).contains(&user_version),
-            "MediaLibrary user_version {user_version} is outside the tested range {USER_VERSION_FLOOR}..={USER_VERSION_CEILING}; refusing to guess its schema"
+            user_version == USER_VERSION,
+            "MediaLibrary user_version {user_version} is unsupported on iOS 27; expected {USER_VERSION}"
         );
         let snapshot = Self::read(&connection, identity)?;
         Ok((capture, snapshot))

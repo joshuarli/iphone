@@ -160,6 +160,12 @@ fn device_status(device_udid: Option<&str>) -> Result<()> {
     Ok(())
 }
 
+fn require_ios_27(version: &str) -> Result<()> {
+    let major = version.split('.').next().and_then(|part| part.parse::<u32>().ok());
+    ensure!(major == Some(27), "iOS {version} is not supported; this tool supports iOS 27 only");
+    Ok(())
+}
+
 fn sync(source: &Path, device_udid: Option<&str>, dry_run: bool, verify: bool, allow_empty: bool) -> Result<(), AppError> {
     let support = crate::state::application_support().map_err(|e| AppError::new(1, e))?;
     let scratch = support.join("scratch");
@@ -172,6 +178,7 @@ fn sync(source: &Path, device_udid: Option<&str>, dry_run: bool, verify: bool, a
 
     let mut device = ConnectedDevice::discover(device_udid)
         .map_err(|e| AppError::new(3, e))?;
+    require_ios_27(&device.device_info().ios).map_err(|e| AppError::new(3, e))?;
     let udid = device.udid().to_owned();
     let _lock = ProcessLock::acquire(&lock_path(&support.join(format!("{udid}.lock"))))
         .map_err(|e| AppError::new(3, e))?;
@@ -707,6 +714,15 @@ mod tests {
     };
 
     #[test]
+    fn only_ios_27_is_supported() {
+        assert!(require_ios_27("27.0").is_ok());
+        assert!(require_ios_27("27.2.1").is_ok());
+        assert!(require_ios_27("26.4").is_err());
+        assert!(require_ios_27("28.0").is_err());
+        assert!(require_ios_27("unknown").is_err());
+    }
+
+    #[test]
     fn command_routes_use_one_selected_device() {
         let music = Cli::try_parse_from([
             "iphone", "-d", "ABC123", "sync", "music", "/Music", "--dry-run",
@@ -796,7 +812,7 @@ mod tests {
                         let mut info = b"st_size\0".to_vec();
                         info.extend_from_slice(bytes.len().to_string().as_bytes());
                         info.push(0);
-                        afc_frame(sequence, 0x0a, &info, &[])
+                        afc_frame(sequence, 0x0a, &[], &info)
                     }
                     None => status(sequence, 8),
                 },

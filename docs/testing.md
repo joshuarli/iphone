@@ -14,29 +14,35 @@ Measured on Apple Silicon with six licensed fixture files: cold source scan
 Peak RSS, sync time, bytes transferred and ATC session count need a phone and
 are not measured.
 
-## Hardware status: unverified
+## Hardware status: partial on iOS 27
 
-No iPhone was attached while this implementation was produced. Socket-pair
-tests do not prove macOS pairing, ATC acceptance or stock Music visibility.
-To qualify on hardware:
+Checked on a Mac17,7 (arm64) running macOS 27.2 with an iPhone15,5 on iOS
+27.2.1, paired over USB:
 
-1. Record Mac model, architecture and macOS version, iPhone model and iOS
-   version, and the source formats.
-2. Pair the phone with this Mac, unlock it and choose **Trust**.
-3. Run `iphone device`; confirm the UDID and pairing state. With more than
-   one phone attached, repeat as `iphone -d <UDID> device`.
-4. Run `iphone -d <UDID> sync music <small-test-folder> --dry-run`; confirm
-   counts and that no staging directory is created.
-5. Run the real sync against a designated test phone. In stock Music verify
+- `iphone device` reports the identity, UDID, iOS version and pairing state.
+- AFC `GET_FILE_INFO` places key/value fields in the packet payload on iOS 27;
+  a `--dry-run` observes the real catalogue (MediaLibrary `user_version`
+  2410000, uninitialized library) before planning.
+- Source scanning reports a path-specific error for a file missing a required
+  tag; an untagged file stops the plan.
+
+`sync` refuses any iOS version other than 27. Socket-pair tests do not prove
+ATC acceptance, staging, upload, initialization or stock Music visibility, and
+none of those have been exercised on hardware yet. To finish qualifying:
+
+1. Tag the source files completely, then run `iphone -d <UDID> sync music
+   <small-test-folder> --dry-run`; confirm counts and that no staging directory
+   is created.
+2. Run the real sync against a designated test phone. In stock Music verify
    visibility, album grouping, track and disc order, artwork and playback.
-6. Repeat with no changes. Confirm the "Nothing to do" output and zero uploads
+3. Repeat with no changes. Confirm the "Nothing to do" output and zero uploads
    or catalogue mutations (`--verify` is the explicit exception).
-7. Add one album; confirm only its files and covers are transferred. Delete one
+4. Add one album; confirm only its files and covers are transferred. Delete one
    album from the source; confirm only its signed deletions are issued. Change
    one file; confirm only that file and its metadata and artwork are replaced.
-8. If available, repeat with a compatible file larger than 64 MiB and record
+5. If available, repeat with a compatible file larger than 64 MiB and record
    the result; the current audio limit is 64 MiB per asset.
-9. Interrupt a sync before metadata commit, mid-upload, after phone commit but
+6. Interrupt a sync before metadata commit, mid-upload, after phone commit but
    before host-state commit, and during deletions; rerun and confirm
    convergence without duplicates.
 
