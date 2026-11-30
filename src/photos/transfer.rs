@@ -72,11 +72,24 @@ impl TempFile {
         file.flush().context("flushing exported file")?;
         file.sync_all().context("syncing exported file")?;
         drop(file);
-        let parent = destination.parent().context("export destination has no parent")?;
+        let parent = destination.parent().context("pull destination has no parent")?;
         fs::File::open(parent).and_then(|directory| directory.sync_all())
             .with_context(|| format!("syncing destination directory {}", parent.display()))?;
-        fs::hard_link(&self.path, destination)
-            .with_context(|| format!("publishing {} to {}", self.path.display(), destination.display()))?;
+        match fs::hard_link(&self.path, destination) {
+            Ok(()) => {}
+            Err(error) if matches!(error.raw_os_error(), Some(libc::EXDEV | libc::ENOTSUP | libc::EPERM)) => {
+                ensure!(
+                    !destination.exists(),
+                    "destination {} appeared during transfer",
+                    destination.display()
+                );
+                fs::rename(&self.path, destination)
+                    .with_context(|| format!("publishing {} to {}", self.path.display(), destination.display()))?;
+            }
+            Err(error) => {
+                return Err(error).with_context(|| format!("publishing {} to {}", self.path.display(), destination.display()));
+            }
+        }
         if let Err(error) = fs::remove_file(&self.path) {
             eprintln!("warning: temporary file {} could not be removed: {error}", self.path.display());
         }
@@ -120,7 +133,7 @@ pub fn transfer<S: ReadOnlySource>(
 ) -> Result<TransferResult> {
     let expected = resource.version.size;
     assert_source_unchanged(source, &resource.source_path, &resource.version)?;
-    let parent = destination.parent().context("export path has no parent")?;
+    let parent = destination.parent().context("pull path has no parent")?;
     let mut temporary = TempFile::create(parent)?;
     let mut reader = source.open(&resource.source_path)?;
     use sha2::{Digest, Sha256};
@@ -129,7 +142,7 @@ pub fn transfer<S: ReadOnlySource>(
     let mut failure = None;
     loop {
         if cancel.is_requested() {
-            failure = Some(anyhow!("export cancelled"));
+            failure = Some(anyhow!("pull cancelled"));
             break;
         }
         let chunk = match reader.read_chunk(CHUNK) {
@@ -149,7 +162,7 @@ pub fn transfer<S: ReadOnlySource>(
         let next = match total.checked_add(chunk.len() as u64) {
             Some(next) => next,
             None => {
-                failure = Some(anyhow!("exported length overflow"));
+                failure = Some(anyhow!("pulled length overflow"));
                 break;
             }
         };

@@ -11,7 +11,7 @@ use sha2::Digest;
 
 use super::{
     hex_hash,
-    export::{dry_run_pass, live_pass},
+    pull::{dry_run_pass, live_pass},
     plan::{self, Action, Reason},
     source::{Enumeration, ReadOnlySource, Resource, SourceReader, Version, source_hash},
     state::{ExportState, ExportedResource},
@@ -399,7 +399,7 @@ fn pre_aborted_export_schedules_no_work() {
     state.bind("UDID", &destination).unwrap();
     let mut summary = Default::default();
     live_pass(&mut source, &mut state, "UDID", &destination, false, &cancel, &mut summary).unwrap();
-    assert_eq!(summary.exported_files, 0);
+    assert_eq!(summary.pulled_files, 0);
     assert_eq!(summary.failures, 0);
     assert!(!destination.exists());
 }

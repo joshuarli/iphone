@@ -3,14 +3,14 @@
 
 pub const BIN: &str = "iphone";
 
-pub const ABOUT: &str = "Mirror local music to an iPhone and export its photos over USB";
+pub const ABOUT: &str = "Mirror local music to an iPhone and pull its photos over USB";
 
 pub const EXIT_CODES: &str = "\
 Exit codes:
   0 success or no-op   1 I/O or internal error   2 usage or unsupported command
   3 device or pairing   4 source, preflight or catalogue   5 mutation
 Ctrl-C stops after the current file; a second Ctrl-C forces exit. The shell
-reports 130 for SIGINT or 143 for SIGTERM. Saved exports are kept; rerun resumes.";
+reports 130 for SIGINT or 143 for SIGTERM. Saved files are kept; rerun resumes.";
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum CommandId {
@@ -20,7 +20,7 @@ pub enum CommandId {
     Sync,
     SyncMusic,
     SyncPhotos,
-    SyncPhotosExport,
+    SyncPhotosPull,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -76,11 +76,11 @@ const MUSIC_EXAMPLES: &[&str] = &[
     "iphone -d ABC123 sync music ~/Music --verify",
     "iphone sync music ~/Music --allow-empty",
 ];
-const PHOTOS_EXAMPLES: &[&str] = &["iphone sync photos"];
-const EXPORT_EXAMPLES: &[&str] = &[
-    "iphone -d ABC123 sync photos export ~/Pictures/Export --dry-run",
-    "iphone -d ABC123 sync photos export ~/Pictures/Export",
-    "iphone sync photos export ~/Pictures/Export --verify",
+const PHOTOS_EXAMPLES: &[&str] = &["iphone sync photos pull ~/Pictures/Archive"];
+const PULL_EXAMPLES: &[&str] = &[
+    "iphone -d ABC123 sync photos pull ~/Pictures/Archive --dry-run",
+    "iphone -d ABC123 sync photos pull ~/Pictures/Archive",
+    "iphone sync photos pull ~/Pictures/Archive --verify",
 ];
 
 pub fn root_spec() -> CommandSpec {
@@ -303,13 +303,13 @@ fn photos_spec(inherited: &[OptionSpec]) -> CommandSpec {
     child(
         CommandId::SyncPhotos,
         "photos",
-        "Export photos from the selected iPhone to a local directory.",
+        "Pull photos from the selected iPhone to a local directory.",
         Vec::new(),
         Vec::new(),
         vec![child(
-            CommandId::SyncPhotosExport,
-            "export",
-            "Export accessible original media from the iPhone into a local archive.",
+            CommandId::SyncPhotosPull,
+            "pull",
+            "Pull accessible original media from the iPhone into a local archive.",
             vec![
                 flag(
                     OptionId::DryRun,
@@ -332,7 +332,7 @@ fn photos_spec(inherited: &[OptionSpec]) -> CommandSpec {
                 "local destination directory for the archive",
             )],
             Vec::new(),
-            EXPORT_EXAMPLES,
+            PULL_EXAMPLES,
             false,
             &nested,
         )],

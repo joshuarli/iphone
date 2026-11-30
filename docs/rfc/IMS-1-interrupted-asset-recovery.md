@@ -1,14 +1,13 @@
 # IMS-1: Interrupted asset recovery
 
-Status: draft
+Status: draft, narrowed after commit 76858c8
 
 ## Summary
 
-Define one crash and interruption contract for asset syncs. The current pending
-session records enough to prove that a mutation was intended, but not enough to
-reconstruct every staging path or to reconcile a missing installed asset. The
-next run can therefore stop before planning or refuse a staging path left by
-its own earlier attempt.
+Define one crash and interruption contract for asset syncs. The pending session
+now persists the manifest asset ID before upload and the per-device state
+directory exists before initialization. The remaining gaps are the pre-rename
+staging name, missing installed assets, and a signal policy.
 
 ## Motivation
 
@@ -17,8 +16,7 @@ Interruption recovery is a stated product invariant. The reachable windows are:
 - the phone commits metadata before audio finishes;
 - the host stops while writing `Airlock/Media/<asset>.<ext>`;
 - the host stops after the phone commits but before host state settles;
-- the host receives SIGINT or SIGTERM while it holds the AFC sync lock;
-- a genuinely new library is initialized before its local state directory exists.
+- the host receives SIGINT or SIGTERM while it holds the AFC sync lock.
 
 A probe against the real planner and AFC code showed two current failures.
 `hash_unbound_phone_audio` aborts with `AFC error 8` when a committed catalogue
@@ -49,9 +47,8 @@ bytes are usable.
    possible, releasing the sync lock, and preserving the pending record for the
    next run. A kill or power loss need not run cleanup, but the next run must
    converge without manual deletion.
-5. Remove the unused `library-init.json` write, or create the per-device state
-   directory before initialization and write the file atomically. Prefer
-   removal because no reader consumes the file.
+5. Decide whether `library-init.json` has a reader. If none exists, remove the
+   write; the state directory is already created atomically before use.
 6. Test each window with socket-pair fixtures: before metadata commit, during
    the first audio byte, after rename but before `FileComplete`, after phone
    commit but before host-state commit, during deletion, and after SIGTERM.
@@ -70,16 +67,12 @@ bytes are usable.
 
 ## Open questions
 
-1. May staging names be deterministic sync-ID names, or does the phone require
-   the opaque manifest asset ID in the final Airlock name? Recommended answer:
-   use deterministic temporary names and rename to the manifest name only when
-   the protocol requires it.
-2. Should SIGTERM finish the current file before cancellation, or stop before
+1. Should SIGTERM finish the current file before cancellation, or stop before
    the next AFC frame? Recommended answer: stop before the next mutation and
    rely on the next run.
-3. Is `library-init.json` required for future recovery, or is it bookkeeping
+2. Is `library-init.json` required for future recovery, or is it bookkeeping
    without a consumer? Recommended answer: delete it.
-4. Does the state file need a parent-directory fsync to survive power loss, or
+3. Does the state file need a parent-directory fsync to survive power loss, or
    is process-crash recovery the committed boundary? Recommended answer: state
    the boundary explicitly before adding platform-specific fsync code.
 

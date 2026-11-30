@@ -237,7 +237,7 @@ fn build_cli(root: &CommandSpec, state: &ParseState) -> Result<Cli, ParseError> 
         CommandId::SyncPhotos => Command::Sync {
             target: SyncTarget::Photos,
         },
-        CommandId::SyncPhotosExport => {
+        CommandId::SyncPhotosPull => {
             let destination = utf8(
                 state.positionals.first().expect("destination is required"),
                 &positional_name(leaf),
@@ -245,7 +245,7 @@ fn build_cli(root: &CommandSpec, state: &ParseState) -> Result<Cli, ParseError> 
                 state,
             )?;
             Command::Sync {
-                target: SyncTarget::PhotosExport {
+                target: SyncTarget::PhotosPull {
                     destination: PathBuf::from(destination),
                     dry_run: state.flags.contains(&OptionId::DryRun),
                     verify: state.flags.contains(&OptionId::Verify),

@@ -52,7 +52,7 @@ documentation, not copied from idevice.
 - Revision: `6e1812ec8f730dd50a09cb420723e3f8e9bfc222`
 - License: MIT, Copyright (c) 2016 Nathan Broadbent. Full notice in
   `THIRD_PARTY_LICENSES-icloudpd.txt`.
-- No code or test data was copied. The local exporter adapts transfer
+- No code or test data was copied. The photos pull path adapts transfer
   invariants from `src/icloudpd/download.py`, `tests/test_partial_download.py`,
   `tests/test_filenames.py`, `tests/test_download_live_photos.py` and
   `docs/{naming,size,raw}.md`: a same-directory temporary file published by

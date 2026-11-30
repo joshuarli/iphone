@@ -63,7 +63,7 @@ impl Drop for SignalGuard {
             let signal = SIGNAL.load(Ordering::SeqCst);
             let signal = if signal == 0 { libc::SIGINT } else { signal };
             eprintln!(
-                "Interrupted: stopping after the current file; saved exports are kept. Re-run to resume."
+                "Interrupted: stopping after the current file; saved files are kept. Re-run to resume."
             );
             // SAFETY: restoring the default disposition before re-raising lets
             // the process die by the signal, so the shell reports 130 or 143.
@@ -80,8 +80,8 @@ impl Drop for SignalGuard {
 #[derive(Debug, Default)]
 pub struct Summary {
     pub examined: usize,
-    pub exported_files: usize,
-    pub exported_bytes: u64,
+    pub pulled_files: usize,
+    pub pulled_bytes: u64,
     pub unchanged: usize,
     pub adopted: usize,
     pub conflicts: usize,
@@ -91,7 +91,7 @@ pub struct Summary {
 
 fn require_ios_27(version: &str) -> Result<()> {
     let major = version.split('.').next().and_then(|part| part.parse::<u32>().ok());
-    ensure!(major == Some(27), "iOS {version} is not supported; photos export supports iOS 27 only");
+    ensure!(major == Some(27), "iOS {version} is not supported; photos pull supports iOS 27 only");
     Ok(())
 }
 
@@ -101,7 +101,7 @@ fn print_plan(plan: &Plan) {
             Action::Unchanged { relative, local_path } => println!("unchanged  {relative} -> {local_path}"),
             Action::Adopt { relative, local_path } => println!("adopt      {relative} -> {local_path}"),
             Action::Export { relative, local_path, reason, version, .. } => {
-                println!("export     {relative} -> {local_path} ({reason:?}, {} bytes)", version.size);
+                println!("pull       {relative} -> {local_path} ({reason:?}, {} bytes)", version.size);
             }
             Action::Conflict { relative, local_path, reason } => {
                 println!("conflict   {relative} -> {local_path}: {reason}");
@@ -112,10 +112,10 @@ fn print_plan(plan: &Plan) {
 
 fn print_summary(summary: &Summary, elapsed: std::time::Duration) {
     println!(
-        "Photos export: examined {} resources, exported {} files ({} bytes), unchanged {}, adopted {}, conflicts {}, failures {}, enumeration {} in {:.2}s",
+        "Photos pull: examined {} resources, pulled {} files ({} bytes), unchanged {}, adopted {}, conflicts {}, failures {}, enumeration {} in {:.2}s",
         summary.examined,
-        summary.exported_files,
-        summary.exported_bytes,
+        summary.pulled_files,
+        summary.pulled_bytes,
         summary.unchanged,
         summary.adopted,
         summary.conflicts,
@@ -142,7 +142,7 @@ fn discover(destination: &Path, device_udid: Option<&str>, dry_run: bool) -> Res
         device.udid(),
         hex_hash(lock_key.as_bytes()).chars().take(16).collect::<String>()
     )));
-    let lock = ProcessLock::acquire(&lock_path).context("acquiring host-side photos export lock")?;
+    let lock = ProcessLock::acquire(&lock_path).context("acquiring host-side photos pull lock")?;
     Ok((Connection::Live { _device: device, afc, _lock: lock }, state, udid))
 }
 
@@ -196,7 +196,7 @@ pub fn run(destination: &Path, device_udid: Option<&str>, dry_run: bool, verify:
             print_summary(&summary, started.elapsed());
             if summary.failures > 0 || summary.conflicts > 0 {
                 return Err(AppError::new(5, anyhow::anyhow!(
-                    "photos export finished with {} conflict(s) and {} failure(s)",
+                    "photos pull finished with {} conflict(s) and {} failure(s)",
                     summary.conflicts,
                     summary.failures
                 )));
@@ -234,7 +234,7 @@ pub(crate) fn dry_run_pass<S: ReadOnlySource>(
     let enumeration = enumeration(source, summary)?;
     let plan = plan::build(source, &enumeration, state, udid, destination, verify)?;
     print_plan(&plan);
-    println!("Dry run: no destination, export state or media bytes were changed.");
+    println!("Dry run: no destination, pull state or media bytes were changed.");
     Ok(())
 }
 
@@ -312,19 +312,19 @@ pub(crate) fn live_pass<S: ReadOnlySource>(
                         };
                         state.device_mut(udid).resources.insert(relative.clone(), record);
                         if let Err(error) = state.commit() {
-                            eprintln!("state commit after exporting {relative} failed: {error}");
+                            eprintln!("state commit after pulling {relative} failed: {error}");
                             summary.failures += 1;
                             continue;
                         }
-                        println!("exported   {relative} -> {local_path} ({reason:?}, {} bytes)", result.bytes);
-                        summary.exported_files += 1;
-                        summary.exported_bytes = summary.exported_bytes.saturating_add(result.bytes);
+                        println!("pulled     {relative} -> {local_path} ({reason:?}, {} bytes)", result.bytes);
+                        summary.pulled_files += 1;
+                        summary.pulled_bytes = summary.pulled_bytes.saturating_add(result.bytes);
                     }
                     Err(error) if cancel.is_requested() => {
-                        eprintln!("interrupted while exporting {relative}; the temporary file was discarded");
+                        eprintln!("interrupted while pulling {relative}; the temporary file was discarded");
                     }
                     Err(error) => {
-                        eprintln!("export of {relative} failed: {error}");
+                        eprintln!("pull of {relative} failed: {error}");
                         summary.failures += 1;
                     }
                 }

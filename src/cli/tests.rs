@@ -38,7 +38,7 @@ fn top_level_help_has_complete_reference_in_a_fixed_order() {
     let root = command::root_spec();
     let text = help::render(&root, &[], false);
     assert!(text.starts_with(
-        "Mirror local music to an iPhone and export its photos over USB\n\nUsage: iphone [OPTIONS] <COMMAND>\n\nCommon options:\n"
+        "Mirror local music to an iPhone and pull its photos over USB\n\nUsage: iphone [OPTIONS] <COMMAND>\n\nCommon options:\n"
     ));
     assert!(at(&text, "Common options:") < at(&text, "Commands:"));
     assert!(at(&text, "Commands:") < at(&text, "Examples:"));
@@ -49,7 +49,7 @@ fn top_level_help_has_complete_reference_in_a_fixed_order() {
         "  sync\n",
         "      music\n",
         "      photos\n",
-        "          export\n",
+        "          pull\n",
     ];
     let mut last = 0;
     for block in blocks {
@@ -61,7 +61,7 @@ fn top_level_help_has_complete_reference_in_a_fixed_order() {
         assert!(text.contains(spelling), "missing {spelling:?}");
     }
     assert_eq!(text.matches("--device <UDID>").count(), 1, "inherited options must appear once");
-    assert!(text.contains("Usage: iphone sync photos export [OPTIONS] <DESTINATION>"));
+    assert!(text.contains("Usage: iphone sync photos pull [OPTIONS] <DESTINATION>"));
     assert!(!text.contains(version::FOOTER));
     assert_eq!(help::render(&root, &[], true), format!("{text}\n{}\n", version::FOOTER));
 }
@@ -105,7 +105,7 @@ fn bare_invocation_prints_the_same_help_and_exits_zero() {
     assert!(matches!(parse_args(&["-h"]), Ok(Invocation::Help(path)) if path.is_empty()));
     assert_eq!(code(&[], false), ExitCode::SUCCESS);
     let generated = help::render(&command::root_spec(), &[], false);
-    assert!(generated.starts_with("Mirror local music to an iPhone and export its photos over USB"));
+    assert!(generated.starts_with("Mirror local music to an iPhone and pull its photos over USB"));
 }
 
 #[test]
@@ -180,19 +180,19 @@ fn command_routes_use_one_selected_device_in_either_position() {
 }
 
 #[test]
-fn nested_photos_export_parses_with_its_own_flags() {
+fn nested_photos_pull_parses_with_its_own_flags() {
     let Invocation::Run(Cli { device, command }) = parse_args(&[
-        "-d", "ABC123", "sync", "photos", "export", "/Pictures", "--dry-run", "--verify",
-    ]).expect("export parses") else {
+        "-d", "ABC123", "sync", "photos", "pull", "/Pictures", "--dry-run", "--verify",
+    ]).expect("pull parses") else {
         panic!("expected a command");
     };
     assert_eq!(device.as_deref(), Some("ABC123"));
     match command {
-        Command::Sync { target: SyncTarget::PhotosExport { destination, dry_run, verify } } => {
+        Command::Sync { target: SyncTarget::PhotosPull { destination, dry_run, verify } } => {
             assert_eq!(destination, PathBuf::from("/Pictures"));
             assert!(dry_run && verify);
         }
-        _ => panic!("expected photos export"),
+        _ => panic!("expected photos pull"),
     }
 }
 
@@ -242,7 +242,7 @@ fn usage_errors_name_the_command_and_suggest_help_with_exit_two() {
         (&["sync", "music", "/Music", "extra"], "iphone sync music: unexpected argument 'extra'", "Usage: iphone sync music"),
         (&["sync", "music"], "iphone sync music: missing required argument '<SOURCE>'", "Usage: iphone sync music"),
         (&["sync"], "iphone sync: a command is required", "Usage: iphone sync"),
-        (&["sync", "photos", "export"], "iphone sync photos export: missing required argument '<DESTINATION>'", "Usage: iphone sync photos export"),
+        (&["sync", "photos", "pull"], "iphone sync photos pull: missing required argument '<DESTINATION>'", "Usage: iphone sync photos pull"),
         (&["sync", "photos", "nope"], "iphone sync photos: unrecognized command 'nope'", "Usage: iphone sync photos"),
     ];
     for (args, prefix, usage) in cases {
@@ -256,13 +256,13 @@ fn usage_errors_name_the_command_and_suggest_help_with_exit_two() {
 }
 
 #[test]
-fn unsupported_and_export_commands_are_parsed_without_touching_hardware() {
+fn unsupported_and_pull_commands_are_parsed_without_touching_hardware() {
     assert_eq!(code(&["sync", "photos"], false), ExitCode::from(2));
-    let invocation = parse_args(&["sync", "photos", "export", "/Pictures"]).unwrap();
+    let invocation = parse_args(&["sync", "photos", "pull", "/Pictures"]).unwrap();
     assert!(matches!(
         invocation,
         Invocation::Run(Cli {
-            command: Command::Sync { target: SyncTarget::PhotosExport { .. } },
+            command: Command::Sync { target: SyncTarget::PhotosPull { .. } },
             ..
         })
     ));
@@ -273,7 +273,7 @@ fn unsupported_and_export_commands_are_parsed_without_touching_hardware() {
 fn non_utf8_values_are_rejected_before_dispatch() {
     use std::os::unix::ffi::OsStringExt;
     let bad = OsString::from_vec(vec![0xff, 0xfe]);
-    let prefixes: [&[&str]; 4] = [&["-d"], &["sync", "music"], &["sync", "photos", "export"], &[]];
+    let prefixes: [&[&str]; 4] = [&["-d"], &["sync", "music"], &["sync", "photos", "pull"], &[]];
     for prefix in prefixes {
         let mut args: Vec<OsString> = words(prefix);
         args.push(bad.clone());
@@ -316,7 +316,7 @@ fn metadata_is_complete_and_collision_free() {
     }
     for id in [
         CommandId::Root, CommandId::Device, CommandId::DeviceList, CommandId::Sync,
-        CommandId::SyncMusic, CommandId::SyncPhotos, CommandId::SyncPhotosExport,
+        CommandId::SyncMusic, CommandId::SyncPhotos, CommandId::SyncPhotosPull,
     ] {
         assert!(command_ids.contains(&id), "{id:?} is missing from the schema");
     }
@@ -378,7 +378,7 @@ fn docs_match_generated_help() {
     }
     assert!(readme.contains("iphone device list"));
     assert!(readme.contains("iphone sync photos"));
-    assert!(readme.contains("sync photos export"));
+    assert!(readme.contains("sync photos pull"));
     assert!(readme.contains("--allow-empty"));
 }
 

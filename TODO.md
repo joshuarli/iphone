@@ -1,30 +1,30 @@
 Prefix: IMS
-Next: 7
+Next: 4
+
 ### IMS-1 · P1 · Interrupted asset uploads cannot reliably converge on the next sync
 
 - **Area:** transaction recovery
-- **Where:** src/engine.rs:170-178; src/engine.rs:211-220; src/engine.rs:267-280; src/engine.rs:347-359; src/engine.rs:422-431; src/engine.rs:456-460; src/engine.rs:572-596
-- **Problem:** The documented interruption recovery path is not closed: a committed catalogue row whose audio file is missing makes hash_unbound_phone_audio abort before planning; a crash during upload leaves Airlock/Media/<asset>.<ext>, while cleanup removes only Airlock/Media/<asset>; the manifest asset ID is written only in memory before upload and can be lost with the process; initialization writes library-init.json into a normally nonexistent per-device directory after mutating the phone.
-- **Recommendation:** Design one durable recovery contract: preflight or reconcile missing and partial assets instead of aborting, use staging names derivable from the persisted pending target or persist asset IDs before the first upload byte, clean the exact temporary and final staging paths, handle termination as a bounded cancellation window, and either create the state directory before initialization or remove the unused library-init write.
+- **Where:** src/engine.rs:179; src/engine.rs:237; src/engine.rs:281; src/engine.rs:355-374; src/engine.rs:613
+- **Problem:** A committed catalogue row whose audio file is missing still makes hash_unbound_phone_audio abort before planning. cleanup_own_staging removes the final and artwork Airlock paths but not the pre-rename Airlock/Media/<asset>.<ext> name. Music has no signal policy, and initialization still writes library-init.json.
+- **Recommendation:** Reconcile missing and partial assets into the planner instead of aborting observation. Clean the exact pre-rename staging name as well as the final and artwork names. Define a bounded SIGINT/SIGTERM policy that releases the sync lock and keeps the pending record. Decide whether library-init.json has a reader; if not, remove it.
 - **Fix with:** durable-state
 - **Effort:** L
 - **Design:** docs/rfc/IMS-1-interrupted-asset-recovery.md
 
-### PHS-1 · Deferred · Mac → iPhone Photos import qualification
-
-Do not implement until the export stage is reviewed and explicitly authorized.
-Open questions: what legitimate local protocol publishes assets into native
-Photos; whether it creates computer-synced albums or Camera Roll assets; what
-ownership rules protect existing phone photos; and what evidence establishes
-Live Photo pairing and interruption recovery. Writing into `DCIM`, editing the
-Photos database, or reusing Music's ATC operations is not a qualified import.
-
 ### IMS-2 · P1 · --verify never verifies audio for bound tracks
 
 - **Area:** verification
-- **Where:** src/engine.rs:72-73; src/engine.rs:170-176; src/engine.rs:267-280; src/plan.rs:227-253
+- **Where:** src/cli/command.rs:269; src/engine.rs:178-184; src/engine.rs:281; src/plan.rs:163-178; src/plan.rs:287
 - **Problem:** The CLI and README promise that --verify rehashes source and phone audio and repairs differences, but hash_unbound_phone_audio skips every track already bound in state. Even if it returned a digest for a bound track, the bound-track branch in plan::build never consults device_digests, so corrupted or replaced phone bytes still produce Keep and a false nothing-to-do result.
-- **Recommendation:** Hash every in-scope installed asset under --verify, thread those digests into the bound-track comparison, and plan a replacement when the observed phone digest differs from the source digest; treat unreadable or missing assets according to the recovery contract in IMS-1.
+- **Recommendation:** Hash every in-scope installed asset under --verify, thread those digests into the bound-track comparison, and plan a replacement when the observed phone digest differs from the source digest; treat unreadable or missing assets according to IMS-1.
 - **Fix with:** reference-parity
 - **Effort:** M
 
+### IMS-3 · P4 · Deferred Mac → iPhone Photos push qualification
+
+- **Area:** photos direction
+- **Where:** src/photos/; README.md; docs/architecture.md
+- **Problem:** The local AFC path only proves read access. No qualified protocol publishes assets into native Photos, and Music's ATC operations must not be reused for photos.
+- **Recommendation:** After the owner reviews `sync photos pull`, establish what local protocol publishes assets, whether it creates computer-synced albums or Camera Roll assets, what ownership rules protect existing phone photos, and what proves Live Photo pairing and interruption recovery. Do not write into `DCIM`, edit the Photos database, or reuse Music's ATC operations without that qualification.
+- **Fix with:** reference-parity
+- **Effort:** L

@@ -1,9 +1,10 @@
 # Architecture
 
-One binary crate with private modules: `device` (usbmuxd, pairing, lockdown,
-AFC, sync lock), `atc` (framing, signing, templates, metadata), `catalogue`,
-`source`, `plan`, `state` and `engine` (CLI and transaction). Synchronous
-`std::io` and Unix sockets are used throughout.
+One binary crate with private modules: `cli` (lexopt parser, schema and help),
+`device` (usbmuxd, pairing, lockdown, AFC, sync lock), `atc` (framing, signing,
+templates, metadata), `catalogue`, `source`, `plan`, `state`, `photos` and
+`engine` (dispatch and Music transaction). Synchronous `std::io` and Unix
+sockets are used throughout.
 
 ## Observation
 
@@ -17,25 +18,34 @@ untouched. A placeholder with a local Music asset is ambiguous and stops the
 sync. Incomplete rows with no location stay in scope so a later run
 can repair or delete them.
 
-## Photos export
+## Photos pull
 
-`sync photos export` is the opposite direction: the phone is read-only and the
+`sync photos pull` is the opposite direction: the phone is read-only and the
 Mac destination is an archive, not an authoritative source. Enumeration walks
-the AFC `DCIM` tree recursively and reports each file as a resource identified
-by its source-relative path plus size, mtime and birthtime. No logical Photos
-asset ID, album, caption, favorite, edit history or rendered effect is claimed.
-Live Photo and RAW/JPEG companions are exported as separate resources; a known
-pairing is never inferred from matching basenames.
+the AFC `DCIM` tree recursively. A resource is its source-relative path plus
+size, mtime and birthtime; no Photos asset ID is invented from a filename. Live
+Photo movies and RAW/JPEG companions stay separate resources. Albums, captions,
+favorites, edit history, rendered effects and locked content are not exposed by
+AFC and are not claimed.
 
-The exporter has no ATC session, staging write, delete or database access. Its
-read-only source trait exposes only enumeration, stat and streaming reads, so
-tests cannot issue mutations. Exports stream in bounded chunks to a uniquely
-owned temporary file in the destination directory, hash the received bytes on
-the host, check authoritative source size and identity before and after the
-read, and publish by rename only when complete. State is keyed by UDID and
-canonical destination root and is committed after publication; a published
-file whose state write was lost is adopted by hash on the next run. Existing
-unrelated or locally edited files are preserved and reported as conflicts.
+The pull path has no ATC session, staging write, delete or database access. Its
+read-only source trait exposes enumeration, stat and streaming reads only.
+Bytes stream in bounded chunks to a uniquely owned temporary file under
+`<destination>/DCIM`, are hashed on the host, and are checked against source
+size and identity before and after the read. Publication uses `hard_link` from
+the temporary file and fails if the final path appeared, then removes the
+temporary file and syncs the directory. Destinations without hard-link support
+use a checked rename instead.
+
+State lives in `photos-export.json` under the application support directory and
+is keyed by UDID and canonical destination root. It commits after publication.
+A file published before a crash is adopted by hash on the next run. Unrelated
+files and locally edited exports are preserved as conflicts. A changed source
+resource is written to a deterministic versioned filename so the earlier file
+remains. An ordinary rerun trusts recorded local metadata and reads no media;
+`--verify` hashes local and phone content. A SIGINT or SIGTERM token stops before
+the next resource, discards the in-flight temporary file, and re-raises the
+signal after cleanup so the shell sees 130 or 143.
 
 ## Planning
 

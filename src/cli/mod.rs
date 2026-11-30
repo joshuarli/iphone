@@ -42,7 +42,7 @@ pub enum SyncTarget {
         allow_empty: bool,
     },
     Photos,
-    PhotosExport {
+    PhotosPull {
         destination: PathBuf,
         dry_run: bool,
         verify: bool,

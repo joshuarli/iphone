@@ -169,7 +169,7 @@ pub fn source_hash<S: ReadOnlySource>(source: &mut S, path: &str) -> Result<Stri
     let mut total = 0u64;
     loop {
         if crate::photos::cancelled() {
-            bail!("export cancelled");
+            bail!("pull cancelled");
         }
         let chunk = reader.read_chunk(crate::device::afc::CHUNK)?;
         if chunk.is_empty() {

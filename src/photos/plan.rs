@@ -63,7 +63,7 @@ fn local_state(destination: &Path, local_relative: &str) -> Result<LocalState> {
     if metadata.file_type().is_symlink() {
         return Ok(LocalState::Symlink);
     }
-    ensure!(metadata.is_file(), "export path {} is not a regular file", path.display());
+    ensure!(metadata.is_file(), "pull path {} is not a regular file", path.display());
     Ok(LocalState::Present { size: metadata.len(), mtime_ns: metadata.mtime_nsec(), path })
 }
 
@@ -161,7 +161,7 @@ pub fn build<S: ReadOnlySource>(
                 plan.actions.push(Action::Conflict {
                     relative: resource.relative.clone(),
                     local_path: candidate.clone(),
-                    reason: "export path is a symlink".to_owned(),
+                    reason: "pull path is a symlink".to_owned(),
                 });
             }
             (LocalState::Missing, Some(record)) => {
@@ -276,7 +276,7 @@ pub fn build<S: ReadOnlySource>(
                     plan.actions.push(Action::Conflict {
                         relative: resource.relative.clone(),
                         local_path: candidate.clone(),
-                        reason: "unrelated existing file occupies the export path; preserved".to_owned(),
+                        reason: "unrelated existing file occupies the pull path; preserved".to_owned(),
                     });
                 }
             }

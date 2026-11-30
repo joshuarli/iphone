@@ -65,8 +65,8 @@ pub fn run(cli: Cli) -> Result<(), AppError> {
             SyncTarget::Photos => {
                 Err(AppError::new(2, anyhow::anyhow!("photos sync is not implemented yet")))
             }
-            SyncTarget::PhotosExport { destination, dry_run, verify } => {
-                crate::photos::export::run(&destination, device, dry_run, verify)
+            SyncTarget::PhotosPull { destination, dry_run, verify } => {
+                crate::photos::pull::run(&destination, device, dry_run, verify)
             }
         },
     }
