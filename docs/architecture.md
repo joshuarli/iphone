@@ -135,6 +135,21 @@ so an interrupted capture leaves no partial destination. The tunnel's packet
 queues, plaintext buffer and client map are capped with explicit drop or reject
 policies.
 
+## Photos push (qualified out)
+
+`sync photos pull` is read-only. No supported local protocol publishes assets
+into the native Photos library from this CLI. AFC exposes DCIM files and
+`PhotoData/Photos.sqlite`, but writing either would bypass Photos and is not a
+publishing path. The Photos scripting dictionary can import a file and add it
+to an album, but an imported asset gets a new identity: it does not preserve
+the phone's original UUIDs, Live Photo pairing, or capture metadata. Apple's
+ImageCaptureCore is the supported camera-import interface and needs user
+authorization and a device session, so it is not a headless CLI protocol this
+tool can own. The repository charter also forbids a companion app, writes into
+`DCIM`, edits of the Photos database, and reuse of Music's ATC operations for
+photos. The qualification result is therefore to leave push unimplemented;
+the archive stays authoritative for files this tool copies off the phone.
+
 ## Planning
 
 The source tree is preflighted before any mutation. Whole-file SHA-256 digests,
