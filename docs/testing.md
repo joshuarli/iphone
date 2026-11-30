@@ -91,7 +91,16 @@ sync with no USB cable:
 
 Music over Wi-Fi has not been exercised on hardware.
 
-**The Wi-Fi path is unreliable and unresolved.** The same phone later dropped
+On 2026-11-29, before the heartbeat work, the same phone listed over Wi-Fi
+again: `device list` reported it as `Wi-Fi` and `paired`, `device` opened a
+paired Lockdown session, and a dry run enumerated 1665 resources in 13.01 s.
+Bonjour advertised `_apple-mobdev2._tcp` and resolved to
+`thanks-tim-for-the-nice-phone-2.local.:32498`. With `com.apple.mobile.heartbeat`
+held for the command, the same dry run completed in 11.77 s. That shows the
+recording above was not reproducing at that time; it does not close the
+reliability campaign. See [docs/roadmap.md](roadmap.md#wi-fi-reliability).
+
+**The earlier Wi-Fi failure was unreliable and unresolved.** The same phone later dropped
 out of usbmuxd's device list while its Bonjour service was still advertised and
 lockdown on direct TCP still answered `DeviceName`. `StartService com.apple.afc`
 returned a port, but the socket closed as soon as AFC framing was sent —

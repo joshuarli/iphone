@@ -43,6 +43,7 @@ reimplementation of one observed profile built from standard crypto crates.
 | `idevice/src/sni.rs` | `src/device/pairing.rs` | The upstream verifier accepts every server certificate. Here the server certificate is pinned to the `DeviceCertificate` from the pair record and real handshake-signature checks are delegated to `WebPkiServerVerifier`. There is no accept-any-certificate helper. |
 | `idevice/src/services/lockdown.rs`, `idevice/src/lib.rs` | `src/device/lockdown.rs`, `src/device/stream.rs` | Kept `GetValue`, `StartSession`, `StopSession`, `StartService`, 4-byte big-endian XML plist framing and TLS with client authentication. SNI remains `Device`. |
 | `idevice/src/services/afc/{packet,opcode,mod}.rs` | `src/device/afc.rs` | Kept magic `CFA6LPAA`, five `u64` little-endian header fields, sequence numbers, status decoding and the narrow opcode set. |
+| `idevice/src/services/heartbeat.rs` at `c8fff6d7fb2690eaeb591ce510754effa7b1e19b` | `src/device/heartbeat.rs` | Replaced Tokio `select!` and `sleep` with one blocking `Stream` in a named worker thread, an `AtomicBool` stop flag and a joined `Drop`. Kept the 4-byte big-endian XML plist framing, `Interval`, `SleepyTime` and the `Command: Polo` reply. |
 
 `com.apple.itunes.lock_sync` and `com.apple.atc` are not present in idevice;
 the narrow sync lock and the ATC service were added from rustunes' transport
