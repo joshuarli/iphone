@@ -66,7 +66,10 @@ pub fn parse_cdtunnel_response(reader: &mut impl Read) -> Result<TunnelParams> {
         .unwrap_or(Ipv6Addr::new(0xffff, 0xffff, 0xffff, 0xffff, 0, 0, 0, 0));
     Ok(TunnelParams {
         server_address: address("serverAddress")?,
-        server_rsd_port: value.get("serverRSDPort").and_then(serde_json::Value::as_u64).unwrap_or(58783) as u16,
+        server_rsd_port: u16::try_from(
+            value.get("serverRSDPort").and_then(serde_json::Value::as_u64).unwrap_or(58783),
+        )
+        .context("CDTunnel: serverRSDPort out of range")?,
         client_address: client
             .get("address")
             .and_then(serde_json::Value::as_str)
@@ -306,7 +309,10 @@ pub fn open<S: ProxySource>(source: &mut S) -> Result<OwnTunnel> {
             owned.rsd = rsd;
             Ok(owned)
         }
-        Err(error) => Err(owned.close().err().unwrap_or(error)),
+        Err(error) => match owned.close() {
+            Ok(()) => Err(error),
+            Err(cleanup_error) => bail!("{error}; tunnel cleanup also failed: {cleanup_error}"),
+        },
     }
 }
 
@@ -592,6 +598,14 @@ mod tests {
     }
 
     #[test]
+    fn cdtunnel_rejects_an_out_of_range_rsd_port() {
+        let body = r#"{"serverAddress":"fe80::1","serverRSDPort":70000,"clientParameters":{"address":"fe80::2","netmask":"ffff:ffff:ffff:ffff::","mtu":8000}}"#;
+        let mut response = b"CDTunnel".to_vec();
+        response.extend_from_slice(&(body.len() as u16).to_be_bytes());
+        response.extend_from_slice(body.as_bytes());
+        assert!(parse_cdtunnel_response(&mut &response[..]).is_err());
+    }
+
     fn cdtunnel_rejects_a_bad_magic() {
         let bytes = b"NOPE!!!!\0\0{}";
         assert!(parse_cdtunnel_response(&mut &bytes[..]).is_err());

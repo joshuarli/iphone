@@ -47,7 +47,7 @@ impl X {
     pub fn as_i64(&self) -> Option<i64> {
         match self {
             X::I64(value) => Some(*value),
-            X::U64(value) => Some(*value as i64),
+            X::U64(value) => i64::try_from(*value).ok(),
             _ => None,
         }
     }
@@ -602,6 +602,8 @@ pub fn stable_host_uuid() -> uuid::Uuid {
 #[cfg(unix)]
 fn host_name() -> Option<String> {
     let mut buffer = [0u8; 256];
+    // SAFETY: `buffer` is valid for its full length; gethostname NUL-terminates
+    // on success when the name fits, and the length below is capped at 256.
     let result = unsafe { libc::gethostname(buffer.as_mut_ptr().cast(), buffer.len()) };
     if result != 0 {
         return None;

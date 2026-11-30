@@ -248,6 +248,9 @@ fn settings_set(device_udid: Option<&str>, key: &str, value: &str, json: bool) -
 }
 
 fn screenshot(path: &std::path::Path, format: &str, device_udid: Option<&str>) -> Result<(), AppError> {
+    if !matches!(format, "png" | "jpeg") {
+        return Err(AppError::new(2, anyhow::anyhow!("--format must be png or jpeg, got {format:?}")));
+    }
     let mut device = ConnectedDevice::discover(device_udid).map_err(|e| AppError::new(3, e))?;
     let core = crate::coredevice::CoreDevice::open(&mut device).map_err(|e| AppError::new(3, e))?;
     let mut service = crate::coredevice::services::CoreService::open(
@@ -259,7 +262,19 @@ fn screenshot(path: &std::path::Path, format: &str, device_udid: Option<&str>) -
     if !crate::coredevice::services::image_header_is_valid(&bytes, format) {
         return Err(AppError::new(3, anyhow::anyhow!("screenshot did not have a {format} header")));
     }
-    std::fs::write(path, &bytes).map_err(|e| AppError::new(1, e))?;
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let temporary = path.with_extension(format!("tmp-{}-{nanos}", std::process::id()));
+    if let Err(error) = std::fs::write(&temporary, &bytes) {
+        let _ = std::fs::remove_file(&temporary);
+        return Err(AppError::new(1, error));
+    }
+    if let Err(error) = std::fs::rename(&temporary, path) {
+        let _ = std::fs::remove_file(&temporary);
+        return Err(AppError::new(1, error));
+    }
     println!("{}\t{} bytes\t{format}", path.display(), bytes.len());
     Ok(())
 }
@@ -335,6 +350,9 @@ fn app_launch(device_udid: Option<&str>, bundle_id: &str) -> Result<(), AppError
 }
 
 fn orientation_rotate(device_udid: Option<&str>, direction: &str) -> Result<(), AppError> {
+    if !matches!(direction, "left" | "right") {
+        return Err(AppError::new(2, anyhow::anyhow!("rotation must be left or right, got {direction:?}")));
+    }
     let mut device = ConnectedDevice::discover(device_udid).map_err(|e| AppError::new(3, e))?;
     let core = crate::coredevice::CoreDevice::open(&mut device).map_err(|e| AppError::new(3, e))?;
     let mut service = crate::coredevice::services::CoreService::open(

@@ -289,6 +289,12 @@ fn coredevice_probe_parses_with_json() {
 }
 
 #[test]
+fn invalid_control_values_exit_two_before_using_the_device() {
+    assert_eq!(code(&["screenshot", "screen.png", "--format=gif"], false), ExitCode::from(2));
+    assert_eq!(code(&["orientation", "rotate", "up"], false), ExitCode::from(2));
+}
+
+#[test]
 fn device_control_commands_parse_their_arguments() {
     let Invocation::Run(Cli { command, .. }) = parse_args(&["screenshot", "screen.png"]).unwrap()
     else {
