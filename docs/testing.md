@@ -110,6 +110,29 @@ columns do not share a prefix. The `--metadata` path has not been exercised on
 hardware yet; it needs a paired device whose `/PhotoData/Photos.sqlite` is
 readable over AFC.
 
+## Device control on iOS 27.2.1
+
+Qualified on the same iPhone after the owner enabled Developer Mode, unlocked
+it and Xcode mounted the personalized developer disk image. With that setup,
+`coredevice probe --json` lists 85 RSD services, including configuration,
+screenshot, pasteboard, app, devicecontrol and HID.
+
+- `settings get` read appearance, color filter, text size, Reduce Motion,
+  Reduce Transparency and borders. Appearance (`light` → `dark`) and Reduce
+  Motion (`true` → `false`) were each written once, read back and restored; both
+  final values matched the originals.
+- `screenshot screen.png` wrote a 47,419-byte PNG with a valid header.
+- `clipboard set`/`get` round-tripped an 18-byte string; a fresh service
+  connection was used for readback, and the clipboard was cleared afterward.
+- `app launch com.apple.Preferences` returned a process token. `app list`
+  acknowledges the request but sends no reply within 60 s and remains parked.
+- `orientation rotate` reported the resulting state; two rotations restored
+  portrait. `springboard icons --json` read the layout without a write.
+- `shortcuts run ChargeLimit --input 80` launched `com.apple.shortcuts` and
+  reported a process token. Shortcut completion was not observed.
+- `hid tap 32768 32768` opened a display-service media session, sent a bounded
+  touch and tore the session down. No independent on-screen effect was claimed.
+
 ## Known limits
 
 - The signer implements one recovered fixed-host profile; a different Grappa
