@@ -119,6 +119,26 @@ impl<T: XpcTransport> CoreService<T> {
     }
 
     pub fn app_launch(&mut self, bundle_id: &str) -> Result<X> {
+        self.launch(bundle_id, None)
+    }
+
+    pub fn launch_url(&mut self, bundle_id: &str, url: &str) -> Result<X> {
+        self.launch(bundle_id, Some(url))
+    }
+
+    fn launch(&mut self, bundle_id: &str, url: Option<&str>) -> Result<X> {
+        let mut options = vec![
+            ("arguments", X::Array(vec![])),
+            ("environmentVariables", X::Dict(Default::default())),
+            ("standardIOUsesPseudoterminals", X::Bool(true)),
+            ("startStopped", X::Bool(false)),
+            ("terminateExisting", X::Bool(false)),
+            ("user", xpc::xdict(vec![("active", X::Bool(true))])),
+            ("standardIOIdentifiers", X::Dict(Default::default())),
+        ];
+        if let Some(url) = url {
+            options.push(("payloadURL", xpc::xdict(vec![("relative", url.into())])));
+        }
         let output = self.invoke(
             Some("com.apple.coredevice.feature.launchapplication"),
             None,
@@ -127,18 +147,7 @@ impl<T: XpcTransport> CoreService<T> {
                     "applicationSpecifier",
                     xpc::xdict(vec![("bundleIdentifier", xpc::xdict(vec![("_0", bundle_id.into())]))]),
                 ),
-                (
-                    "options",
-                    xpc::xdict(vec![
-                        ("arguments", X::Array(vec![])),
-                        ("environmentVariables", X::Dict(Default::default())),
-                        ("standardIOUsesPseudoterminals", X::Bool(true)),
-                        ("startStopped", X::Bool(false)),
-                        ("terminateExisting", X::Bool(false)),
-                        ("user", xpc::xdict(vec![("active", X::Bool(true))])),
-                        ("standardIOIdentifiers", X::Dict(Default::default())),
-                    ]),
-                ),
+                ("options", X::Dict(options.into_iter().map(|(key, value)| (key.to_owned(), value)).collect())),
             ]),
         )?;
         output
@@ -165,6 +174,26 @@ impl<T: XpcTransport> CoreService<T> {
         );
         Ok(reply)
     }
+}
+
+pub fn shortcuts_url(name: &str, input: &str) -> String {
+    format!(
+        "shortcuts://run-shortcut?name={}&input=text&text={}",
+        percent_encode(name),
+        percent_encode(input)
+    )
+}
+
+fn percent_encode(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            out.push(byte as char);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
 }
 
 pub fn image_header_is_valid(bytes: &[u8], format: &str) -> bool {

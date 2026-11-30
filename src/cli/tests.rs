@@ -1,6 +1,6 @@
 use super::{
     AppAction, Cli, ClipboardAction, Command, CoreDeviceAction, DeviceAction, OrientationAction,
-    SettingsAction, SpringboardAction, SyncTarget, command, execute, help, parse, version,
+    SettingsAction, ShortcutsAction, SpringboardAction, SyncTarget, command, execute, help, parse, version,
 };
 use crate::cli::command::{BIN, CommandId, CommandSpec, OptionId, OptionSpec};
 use crate::cli::error::ParseError;
@@ -67,6 +67,8 @@ fn top_level_help_has_complete_reference_in_a_fixed_order() {
         "      rotate\n",
         "  springboard\n",
         "      icons\n",
+        "  shortcuts\n",
+        "      run\n",
         "  sync\n",
         "      music\n",
         "      photos\n",
@@ -336,6 +338,23 @@ fn device_control_commands_parse_their_arguments() {
 }
 
 #[test]
+fn shortcuts_run_parses_name_input_and_bundle() {
+    let Invocation::Run(Cli { command, .. }) =
+        parse_args(&["shortcuts", "run", "ChargeLimit", "--input", "80"]).unwrap()
+    else {
+        panic!("expected shortcuts run");
+    };
+    match command {
+        Command::Shortcuts { action: ShortcutsAction::Run { name, input, bundle } } => {
+            assert_eq!(name, "ChargeLimit");
+            assert_eq!(input, "80");
+            assert_eq!(bundle, "com.apple.Shortcuts");
+        }
+        _ => panic!("expected shortcuts run"),
+    }
+}
+
+#[test]
 fn equals_forms_short_clusters_and_double_dash_work() {
     let Invocation::Run(Cli { device, .. }) =
         parse_args(&["--device=ABC123", "sync", "music", "/Music"]).expect("equals form parses")
@@ -460,13 +479,15 @@ fn metadata_is_complete_and_collision_free() {
         CommandId::Clipboard, CommandId::ClipboardGet, CommandId::ClipboardSet,
         CommandId::App, CommandId::AppList, CommandId::AppLaunch,
         CommandId::Orientation, CommandId::OrientationRotate,
-        CommandId::Springboard, CommandId::SpringboardIcons, CommandId::Sync,
+        CommandId::Springboard, CommandId::SpringboardIcons,
+        CommandId::Shortcuts, CommandId::ShortcutsRun, CommandId::Sync,
         CommandId::SyncMusic, CommandId::SyncPhotos, CommandId::SyncPhotosPull,
     ] {
         assert!(command_ids.contains(&id), "{id:?} is missing from the schema");
     }
     for id in [
-        OptionId::Help, OptionId::Version, OptionId::Device, OptionId::Format, OptionId::Json,
+        OptionId::Help, OptionId::Version, OptionId::Device, OptionId::Format, OptionId::Input,
+        OptionId::Bundle, OptionId::Json,
         OptionId::DryRun, OptionId::Verify, OptionId::AllowEmpty,
     ] {
         assert!(option_ids.contains(&id), "{id:?} is missing from the schema");

@@ -94,6 +94,37 @@ fn app_launch_returns_the_process_token() {
 }
 
 #[test]
+fn shortcuts_url_encodes_name_and_input() {
+    let url = shortcuts_url("Set Charge Limit", "80");
+    assert_eq!(
+        url,
+        "shortcuts://run-shortcut?name=Set%20Charge%20Limit&input=text&text=80"
+    );
+}
+
+#[test]
+fn url_launch_sends_the_payload_url() {
+    let mut client = client(vec![output(xpc::xdict(vec![(
+        "processToken",
+        xpc::xdict(vec![("processIdentifier", X::U64(7))]),
+    )]))]);
+    let token = client
+        .launch_url("com.apple.Shortcuts", "shortcuts://run-shortcut?name=x")
+        .unwrap();
+    assert_eq!(token.get("processIdentifier").and_then(X::as_i64), Some(7));
+    let request = &client.transport.sent[0];
+    assert_eq!(
+        request
+            .get("CoreDevice.input")
+            .and_then(|value| value.get("options"))
+            .and_then(|value| value.get("payloadURL"))
+            .and_then(|value| value.get("relative"))
+            .and_then(X::as_str),
+        Some("shortcuts://run-shortcut?name=x")
+    );
+}
+
+#[test]
 fn rotation_requires_a_complete_reply() {
     let incomplete = client(vec![xpc::xdict(vec![("currentDeviceOrientation", "portrait".into())])]);
     let mut incomplete = incomplete;

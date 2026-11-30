@@ -83,6 +83,11 @@ pub fn run(cli: Cli) -> Result<(), AppError> {
         Command::Springboard { action } => match action {
             crate::cli::SpringboardAction::Icons { json } => springboard_icons(device, json),
         },
+        Command::Shortcuts { action } => match action {
+            crate::cli::ShortcutsAction::Run { name, input, bundle } => {
+                shortcuts_run(device, &name, &input, &bundle)
+            }
+        },
         Command::Sync { target } => match target {
             SyncTarget::Music { source, dry_run, verify, allow_empty } => {
                 sync(&source, device, dry_run, verify, allow_empty)
@@ -353,6 +358,27 @@ fn springboard_icons(device_udid: Option<&str>, json: bool) -> Result<(), AppErr
     } else {
         println!("{output}");
     }
+    Ok(())
+}
+
+fn shortcuts_run(
+    device_udid: Option<&str>,
+    name: &str,
+    input: &str,
+    bundle: &str,
+) -> Result<(), AppError> {
+    let url = crate::coredevice::services::shortcuts_url(name, input);
+    let mut device = ConnectedDevice::discover(device_udid).map_err(|e| AppError::new(3, e))?;
+    let core = crate::coredevice::CoreDevice::open(&mut device).map_err(|e| AppError::new(3, e))?;
+    let mut service = crate::coredevice::services::CoreService::open(
+        &core,
+        crate::coredevice::services::APP_SERVICE,
+    )
+    .map_err(|e| AppError::new(3, e))?;
+    let token = service.launch_url(bundle, &url).map_err(|e| AppError::new(3, e))?;
+    println!("URL: {url}");
+    println!("{}", crate::coredevice::xpc::to_json(&token));
+    println!("Launch accepted; shortcut completion and any setting change were not verified.");
     Ok(())
 }
 

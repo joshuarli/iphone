@@ -27,6 +27,11 @@ and opens a connection into that stack. RSD runs over the tunnel through the
 minimal HTTP/2 and RemoteXPC framing; the discovered service map is name to
 port. The tunnel is owned by the command and its worker is joined on drop.
 
+`shortcuts run` percent-encodes the name and input into a
+`shortcuts://run-shortcut` URL and passes it as `options.payloadURL.relative`
+on the launch request. Completion has no independent result channel, so the
+command reports the process token and states that the effect is unverified.
+
 Screenshots, clipboard, app list/launch and rotation use the same XPC framing
 with their RSD service names. A launch result reports the process token only;
 it does not claim an app-visible effect. A clipboard write is followed by a

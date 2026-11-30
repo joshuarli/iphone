@@ -124,6 +124,19 @@ Commands:
           --json  print the icon state as JSON
         Example: iphone springboard icons --json
     Example: iphone springboard icons --json
+  shortcuts
+    Launch an installed shortcut through a URL payload.
+    Usage: iphone shortcuts [OPTIONS] <COMMAND>
+      run
+        Launch a named shortcut; completion is not claimed.
+        Usage: iphone shortcuts run [OPTIONS] <NAME>
+        Arguments:
+          <NAME>  installed shortcut name (required)
+        Options:
+          --input <INPUT>  text input passed to the shortcut
+          --bundle <BUNDLE_ID>  bundle identifier of the Shortcuts app [default: com.apple.Shortcuts]
+        Example: iphone shortcuts run ChargeLimit --input 80
+    Example: iphone shortcuts run ChargeLimit --input 80
   sync
     Sync a media kind with the selected phone.
     Usage: iphone sync [OPTIONS] <COMMAND>
@@ -174,6 +187,8 @@ Examples:
   iphone orientation rotate left
   iphone springboard icons --json
   iphone springboard icons --json
+  iphone shortcuts run ChargeLimit --input 80
+  iphone shortcuts run ChargeLimit --input 80
   iphone sync music ~/Music --dry-run
   iphone -d ABC123 sync music ~/Music --dry-run
   iphone -d ABC123 sync music ~/Music

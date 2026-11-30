@@ -35,6 +35,8 @@ pub enum CommandId {
     OrientationRotate,
     Springboard,
     SpringboardIcons,
+    Shortcuts,
+    ShortcutsRun,
     Sync,
     SyncMusic,
     SyncPhotos,
@@ -47,6 +49,8 @@ pub enum OptionId {
     Version,
     Device,
     Format,
+    Input,
+    Bundle,
     Json,
     DryRun,
     Verify,
@@ -107,6 +111,8 @@ const ORIENTATION_EXAMPLES: &[&str] = &["iphone orientation rotate left"];
 const ORIENTATION_ROTATE_EXAMPLES: &[&str] = &["iphone orientation rotate left"];
 const SPRINGBOARD_EXAMPLES: &[&str] = &["iphone springboard icons --json"];
 const SPRINGBOARD_ICONS_EXAMPLES: &[&str] = &["iphone springboard icons --json"];
+const SHORTCUTS_EXAMPLES: &[&str] = &["iphone shortcuts run ChargeLimit --input 80"];
+const SHORTCUTS_RUN_EXAMPLES: &[&str] = &["iphone shortcuts run ChargeLimit --input 80"];
 const SYNC_EXAMPLES: &[&str] = &["iphone sync music ~/Music --dry-run"];
 const MUSIC_EXAMPLES: &[&str] = &[
     "iphone -d ABC123 sync music ~/Music --dry-run",
@@ -162,6 +168,7 @@ pub fn root_spec() -> CommandSpec {
             app_spec(&inherited),
             orientation_spec(&inherited),
             springboard_spec(&inherited),
+            shortcuts_spec(&inherited),
             sync_spec(&inherited),
         ],
         examples: ROOT_EXAMPLES,
@@ -557,6 +564,51 @@ fn springboard_spec(inherited: &[OptionSpec]) -> CommandSpec {
             &nested,
         )],
         SPRINGBOARD_EXAMPLES,
+        true,
+        inherited,
+    )
+}
+
+fn shortcuts_spec(inherited: &[OptionSpec]) -> CommandSpec {
+    let nested = inherited_options(inherited);
+    child(
+        CommandId::Shortcuts,
+        "shortcuts",
+        "Launch an installed shortcut through a URL payload.",
+        Vec::new(),
+        Vec::new(),
+        vec![child(
+            CommandId::ShortcutsRun,
+            "run",
+            "Launch a named shortcut; completion is not claimed.",
+            vec![
+                value(
+                    OptionId::Input,
+                    None,
+                    "input",
+                    "INPUT",
+                    "text input passed to the shortcut",
+                    false,
+                ),
+                with_default(
+                    value(
+                        OptionId::Bundle,
+                        None,
+                        "bundle",
+                        "BUNDLE_ID",
+                        "bundle identifier of the Shortcuts app",
+                        false,
+                    ),
+                    "com.apple.Shortcuts",
+                ),
+            ],
+            vec![positional("NAME", true, "installed shortcut name")],
+            Vec::new(),
+            SHORTCUTS_RUN_EXAMPLES,
+            false,
+            &nested,
+        )],
+        SHORTCUTS_EXAMPLES,
         true,
         inherited,
     )

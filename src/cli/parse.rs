@@ -4,7 +4,7 @@ use crate::cli::command::{self, CommandId, CommandSpec, OptionId};
 use crate::cli::error::ParseError;
 use crate::cli::{
     AppAction, Cli, ClipboardAction, Command, CoreDeviceAction, DeviceAction, OrientationAction,
-    SettingsAction, SpringboardAction, SyncTarget,
+    SettingsAction, ShortcutsAction, SpringboardAction, SyncTarget,
 };
 use lexopt::{Arg, Parser};
 use std::collections::{BTreeMap, BTreeSet};
@@ -318,6 +318,24 @@ fn build_cli(root: &CommandSpec, state: &ParseState) -> Result<Cli, ParseError> 
         CommandId::SpringboardIcons => Command::Springboard {
             action: SpringboardAction::Icons { json: state.flags.contains(&OptionId::Json) },
         },
+        CommandId::Shortcuts => unreachable!("shortcuts requires a nested command"),
+        CommandId::ShortcutsRun => {
+            let name = utf8(
+                state.positionals.first().expect("name is required"),
+                &positional_name(leaf),
+                leaf,
+                state,
+            )?;
+            let input = match state.values.get(&OptionId::Input) {
+                Some(values) => utf8(values.first().expect("input has one value"), "INPUT", leaf, state)?,
+                None => String::new(),
+            };
+            let bundle = match state.values.get(&OptionId::Bundle) {
+                Some(values) => utf8(values.first().expect("bundle has one value"), "BUNDLE_ID", leaf, state)?,
+                None => "com.apple.Shortcuts".to_owned(),
+            };
+            Command::Shortcuts { action: ShortcutsAction::Run { name, input, bundle } }
+        }
         CommandId::Sync => unreachable!("sync requires a nested command"),
         CommandId::SyncMusic => {
             let source = utf8(

@@ -32,6 +32,7 @@ pub enum Command {
     App { action: AppAction },
     Orientation { action: OrientationAction },
     Springboard { action: SpringboardAction },
+    Shortcuts { action: ShortcutsAction },
     Sync { target: SyncTarget },
 }
 
@@ -73,6 +74,11 @@ pub enum OrientationAction {
 #[derive(Debug)]
 pub enum SpringboardAction {
     Icons { json: bool },
+}
+
+#[derive(Debug)]
+pub enum ShortcutsAction {
+    Run { name: String, input: String, bundle: String },
 }
 
 #[derive(Debug)]

@@ -21,6 +21,10 @@ Local USB or Wi-Fi workflows for one paired iPhone:
 USB needs the phone unlocked and trusted. Wi-Fi needs Wi-Fi sync already enabled
 in Finder and the phone on the same network; this tool does not automate Finder.
 
+`shortcuts run` builds a `shortcuts://run-shortcut` URL and launches the
+Shortcuts app with a `payloadURL`. It reports the process token only: a launch
+acceptance is not evidence that the shortcut ran or changed a setting.
+
 CoreDevice configuration settings appear in `settings list` with their
 capability state. On a phone that does not advertise the configuration service
 (for example with Developer Mode off), they are reported as implemented but
@@ -45,6 +49,7 @@ iphone -d <UDID> settings set device-name Joshua-iPhone
 iphone coredevice probe --json
 iphone device battery --json
 iphone springboard icons --json
+iphone shortcuts run ChargeLimit --input 80
 iphone -d <UDID> sync music "$HOME/Music" --dry-run
 iphone -d <UDID> sync music "$HOME/Music"
 iphone -d <UDID> sync music "$HOME/Music" --verify
