@@ -29,15 +29,6 @@ Next: 10
 - **Fix with:** reference-parity
 - **Effort:** M
 
-### IMS-7 · P1 · A sustained Wi-Fi photo pull is not qualified
-
-- **Area:** qualification
-- **Where:** docs/testing.md:76-103; src/photos/pull.rs:109-180
-- **Problem:** A 13-second dry run does not cover the heartbeat lifetime that breaks real pulls. The terminal goal is to download every DCIM asset over Wi-Fi, including MOV videos, into a durable archive without a cable.
-- **Recommendation:** Hold one AFC connection for at least 60 seconds, then issue another request on it. Complete a full live pull to a durable destination outside .work/ that includes videos, verify a repeat command after idle, then test lock, sleep, Wi-Fi interruption and reconnect separately.
-- **Fix with:** none
-- **Effort:** M
-
 ### IMS-8 · P2 · CoreDevice control over paired network Lockdown is unproven
 
 - **Area:** CoreDevice

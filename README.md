@@ -29,11 +29,11 @@ Network service sessions now keep an application heartbeat
 (`com.apple.mobile.heartbeat`) for the command. If `usbmuxd` lists no device,
 set `IPHONE_DEVICE_HOST` to the phone's Bonjour hostname or IP and pass
 `-d <UDID>`; the tool then reads that UDID's saved pair record and connects
-over direct TCP. **Wi-Fi is still being
-qualified:** an earlier failure is recorded in
-[docs/testing.md](docs/testing.md#over-wi-fi), and the reliability campaign is
-in [docs/roadmap.md](docs/roadmap.md#wi-fi-reliability). Use a USB cable when a
-command must work.
+over direct TCP. A full cable-absent pull of 1665 assets, including videos,
+passed on that path; see [docs/testing.md](docs/testing.md#over-wi-fi) and the
+campaign record in [docs/roadmap.md](docs/roadmap.md#wi-fi-reliability). The
+earlier failure is still recorded there, so use USB when a command must work
+without qualification.
 
 `shortcuts run` builds a `shortcuts://run-shortcut` URL and launches
 `com.apple.shortcuts` with a `payloadURL`. It reports the process token only: a

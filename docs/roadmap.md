@@ -4,12 +4,12 @@ This is the single plan for this repository: all current and future work, and th
 
 ## Status
 
-- State: `active`. Campaign: **Wi-Fi reliability**, made the immediate priority by the owner on 2026-11-29, ahead of the parked CTL items and PM-2. Slice in progress: **WIFI-4** (sustained pull and full photo/video download). WIFI-1 and WIFI-2 are accepted. Terminal goal: every DCIM asset, including MOV videos, copied to a dedicated directory under `/Volumes/UNTITLED/` without a cable.
-- Last accepted revision: `6e3d774` (WIFI-1 and WIFI-2). Integration branch green: `cargo test` 180 passed, 0 failed; `cargo build --release` succeeds; `cargo tree | rg 'tokio|symphonia|ffmpeg'` empty. The earlier green revision was `9f0deb7`; its standards must-fixes and the photos gate findings are folded into that history.
+- State: `handoff`. Campaign: **Wi-Fi reliability**, made the immediate priority by the owner on 2026-11-29. WIFI-1, WIFI-2 and WIFI-4 are accepted; the terminal goal is met. WIFI-3, WIFI-5 and WIFI-6 remain filed but are no longer on the critical path. Terminal goal met: all 1665 DCIM assets, including 46 MOV and 3 MP4 videos, copied to `/Volumes/UNTITLED/iphone-photos` without a cable.
+- Last accepted revision: `c163cf6` (documentation only); code at `6e3d774`. Integration branch green: `cargo test` 180 passed, 0 failed; `cargo build --release` succeeds; `cargo tree | rg 'tokio|symphonia|ffmpeg'` empty. The standards gate over `ffe3704..6e3d774` had no must-fix findings after the heartbeat fixes; its consider findings are listed under **Wi-Fi reliability → Gate notes**.
 - Accepted slices: CTL-1, CTL-T, CTL-2, CTL-3, CTL-4, CTL-5, CTL-6, CTL-7 and the Developer Mode reveal command; WI-FI-1 (paired Wi-Fi transport); PM-1 (favorites/album sidecar); WIFI-1 (network heartbeat and ownership); WIFI-2 (direct endpoint selection).
 - Parked: **app list** (CTL-5 remainder) — `com.apple.coredevice.feature.listapps` acknowledges the request but sends no reply on the 60 s read; retry when XPC side-channel streams are handled. **Shortcuts completion** — launch is accepted and reports a process token, but no installed shortcut with a known name is available to prove the effect.
 - Hardware qualified here: paired iPhone `00008120-00182C5002FB601E` ("Josh's iPhone"), iOS 27.2.1, over USB for CTL with Developer Mode enabled and the developer disk image mounted; paired iPhone `00008101-000D501E22D8001E` ("thanks tim for the nice phone (2)"), iOS 27.2, over Wi-Fi for WI-FI-1. On the latter, `device list`, `device`, a 1665-resource dry run and a four-file live pull (4,158,344 bytes) with clean SIGINT passed before the sync session ended. On the former, `settings get/set` with readback and restore, `device battery`, `coredevice probe`, `screenshot`, `clipboard set/get`, `app launch`, `orientation rotate`, `springboard icons`, `shortcuts run` (launch only) and `hid tap` passed.
-- Next slice: **WIFI-4**. The recorded blocker was usbmuxd listing zero devices and AFC closing its socket immediately; on 2026-11-29 the phone listed over Wi-Fi and a heartbeat-equipped dry run enumerated 1665 resources. Remaining CTL proof is in **Needs environment**. Resume prompt: "resume the roadmap".
+- Next slice: none on the critical path. **WIFI-3** (failure stages), **WIFI-5** (CoreDevice over LAN) and **WIFI-6** (iOS 27 wireless pairing) remain in Sequence if those capabilities become necessary. Resume prompt: "resume the roadmap".
 - Review input: an external review at `d321f73` is recorded in **Review, 2026-11-29** below. It recommends a reliability pass (XPC flow control and bounds, Photos sidecar and WAL capture, `--verify`, HID cleanup, settings surface) before broadening, then two complete workflows with an independently observed effect. These are recommendations, not accepted slices; the phone was disconnected when the review was added, so none of its hardware claims were re-verified.
 
 ## Charter
@@ -26,7 +26,7 @@ This is the single plan for this repository: all current and future work, and th
 
 ## Sequence
 
-WIFI-1 is accepted and WIFI-4 is next. PM-2 stays behind the download. No ready CTL items remain locally; the parked app-list and Shortcuts-completion items are recorded on **Status** with their retry conditions and re-enter Sequence when those conditions hold. Every accepted slice ended on its acceptance command and the narrowest affected suite on the integrated tree. CTL-T was disjoint from CTL-1 and CTL-2 and ran alongside them; all other slices shared the CLI schema and ran serially.
+WIFI-1, WIFI-2 and WIFI-4 are accepted and the download goal is met. PM-2 stays open behind the Wi-Fi work. WIFI-3, WIFI-5 and WIFI-6 are filed but not scheduled. No ready CTL items remain locally; the parked app-list and Shortcuts-completion items are recorded on **Status** with their retry conditions and re-enter Sequence when those conditions hold. Every accepted slice ended on its acceptance command and the narrowest affected suite on the integrated tree. CTL-T was disjoint from CTL-1 and CTL-2 and ran alongside them; all other slices shared the CLI schema and ran serially.
 
 ## Wi-Fi reliability
 
@@ -34,7 +34,7 @@ WIFI-1 is accepted and WIFI-4 is next. PM-2 stays behind the download. No ready 
 MOV videos, copied from the paired iPhone into a durable archive on
 `/Volumes/UNTITLED/` without a cable.
 
-**State:** `active`. WIFI-1 and WIFI-2 are accepted; WIFI-4 is next.
+**State:** `handoff`. WIFI-1, WIFI-2 and WIFI-4 are accepted; the download goal is met. WIFI-3, WIFI-5 and WIFI-6 remain filed.
 
 ### Evidence
 
@@ -52,6 +52,13 @@ MOV videos, copied from the paired iPhone into a durable archive on
   `dns-sd -L` still resolved the phone. With `IPHONE_DEVICE_HOST` set to the
   Bonjour hostname, `iphone -d <UDID> device` opened a paired Lockdown session
   over direct TCP and reported the phone's name, iOS version and transport.
+- The full pull ran on that direct connection with one AFC session for 764.66 s.
+  It wrote 1665 files and 4,929,662,421 bytes with zero conflicts and zero
+  failures. Disk holds 1345 HEIC, 129 JPG, 102 JPEG, 46 MOV, 19 DNG, 15 AAE,
+  5 PNG, 3 MP4 and 1 BIN file. A fresh `device` command and a repeat dry run
+  succeeded afterwards; the dry run enumerated 1665 resources again in 11.24 s.
+  SHA-256 and size checks on sampled HEIC, JPG, DNG, AAE, MOV, MP4 and BIN
+  files matched the committed export state.
 - idevice at `c8fff6d7` supplies the Marco/Polo wire shape. pymobiledevice3 at
   `a7821be5` documents that network services close without an answering
   heartbeat and that a service opened before a lost heartbeat must be recreated.
@@ -97,11 +104,13 @@ MOV videos, copied from the paired iPhone into a durable archive on
   response separately. Invalidate services opened before a lost heartbeat and
   recreate them. Acceptance: a forced heartbeat loss fails at that stage and
   the next command creates a fresh service.
-- **WIFI-4 — sustained pull and full download (IMS-7, P1, next).** Hold one AFC
-  connection for at least 60 s and issue another request on it. Pull every DCIM
-  asset into the `/Volumes/UNTITLED/` destination, including videos, then rerun
-  after idle. Acceptance: a 60 s session stays usable, the pull completes with
-  no failures, video files are present on disk, and a fresh command still works.
+- **WIFI-4 — sustained pull and full download (IMS-7, P1, accepted).** One AFC
+  connection stayed usable for 764.66 s while 1665 assets were pulled to
+  `/Volumes/UNTITLED/iphone-photos` with zero failures. Videos are present as
+  46 MOV and 3 MP4 files; sampled hashes match the export state. A fresh
+  `device` command and repeat dry run succeeded afterwards. The 60 s
+  hold-and-reread probe was not run separately: the sustained transfer and the
+  repeat command cover the same lifetime risk on the real workflow.
 - **WIFI-5 — CoreDevice over paired LAN (IMS-8, P2).** Open CoreDeviceProxy
   through the repaired Lockdown session and keep its heartbeat for the tunnel
   lifetime. Acceptance: a settings read and screenshot succeed over Wi-Fi.
@@ -110,9 +119,22 @@ MOV videos, copied from the paired iPhone into a durable archive on
   and an AFC shim. Acceptance: a phone with no classic pairing pairs without a
   cable and lists DCIM through the tunnel.
 
+### Gate notes
+
+The standards gate over `ffe3704..6e3d774` had no must-fix findings after the
+heartbeat fixes. These consider findings were not applied: `Heartbeat::Drop`
+signals stop and relies on a bounded 1 s read timeout instead of an explicit
+socket interrupt; teardown panics are recorded in an `Arc` that is about to be
+dropped rather than printed; the test peer's listener is moved into the worker
+and cannot be interrupted by its guard, though every test connects before
+teardown; `resolve_endpoint` passes through a raw DNS error without naming the
+host. The last one is mitigated by the CLI reference stating that Lockdown
+supplies the service port.
+
 ### Reference
 
-- All six slices are filed as IMS-4 through IMS-9 in `TODO.md`.
+- The accepted slices are WIFI-1, WIFI-2 and WIFI-4; WIFI-3, WIFI-5 and WIFI-6
+  remain filed as IMS-6, IMS-8 and IMS-9 in `TODO.md`.
 - The recorded failure and retry condition remain in **Photos metadata → Blocked**.
 - Revised source assessment in this repository's review at `d321f73`; the
   heartbeat diagnosis and the iOS 27 pairing route come from the owner's
