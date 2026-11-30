@@ -27,6 +27,7 @@ impl Cancellation {
         Self::default()
     }
 
+    #[cfg(test)]
     pub fn request(&self) {
         self.local.store(true, Ordering::SeqCst);
     }

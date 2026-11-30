@@ -22,7 +22,6 @@ pub struct PairRecord {
     pub root_certificate: CertificateDer<'static>,
     pub host_id: String,
     pub system_buid: String,
-    pub escrow_bag: Option<Vec<u8>>,
     pub udid: Option<String>,
 }
 
@@ -44,7 +43,7 @@ fn as_pem(data: &[u8], label: &str) -> Vec<u8> {
 
 fn base64_standard(data: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity((data.len() + 2) / 3 * 4);
+    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
     for chunk in data.chunks(3) {
         let n = ((chunk[0] as u32) << 16)
             | ((chunk.get(1).copied().unwrap_or(0) as u32) << 8)
@@ -90,7 +89,6 @@ impl PairRecord {
             root_certificate: cert("RootCertificate")?,
             host_id: string("HostID")?,
             system_buid: string("SystemBUID")?,
-            escrow_bag: dict.get("EscrowBag").and_then(Value::as_data).map(|d| d.to_vec()),
             udid: dict.get("UDID").and_then(Value::as_string).map(str::to_owned),
         })
     }

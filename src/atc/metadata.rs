@@ -246,6 +246,7 @@ fn insert_operation(track: &TrackWire<'_>) -> Result<Value> {
     ]))
 }
 
+#[cfg(test)]
 pub fn insert(identity: CatalogIdentity, track: &TrackWire<'_>, timestamp: SystemTime) -> Result<Vec<u8>> {
     envelope(identity, timestamp, vec![db_update(identity), insert_operation(track)?])
 }
@@ -276,6 +277,7 @@ pub fn session(
     envelope(identity, timestamp, operations)
 }
 
+#[cfg(test)]
 pub fn delete_many(identity: CatalogIdentity, sync_ids: &[u64], timestamp: SystemTime) -> Result<Vec<u8>> {
     let mut seen = std::collections::BTreeSet::new();
     let mut operations = vec![db_update(identity)];
@@ -335,6 +337,7 @@ fn update_projection_operation(sync_id: u64, track: &TrackWire<'_>) -> Result<Va
     ]))
 }
 
+#[cfg(test)]
 pub fn update_projection(
     identity: CatalogIdentity,
     sync_id: u64,
@@ -350,6 +353,7 @@ pub fn update_projection(
 
 /// Apple writes one session per sync and splits only at 500 operations.
 /// This joins already-serialized single shells without rewriting their bytes.
+#[cfg(test)]
 pub fn join(singles: &[Vec<u8>]) -> Result<Vec<u8>> {
     ensure!(!singles.is_empty(), "no operations to join");
     let mut header: Option<(Value, Value)> = None;
@@ -387,7 +391,7 @@ pub fn join(singles: &[Vec<u8>]) -> Result<Vec<u8>> {
     Ok(out)
 }
 
-/// Used by tests and by the state layer to compare envelopes.
+#[cfg(test)]
 pub fn timestamp_from_secs(secs: u64) -> SystemTime {
     UNIX_EPOCH + std::time::Duration::from_secs(secs)
 }
@@ -478,6 +482,6 @@ mod tests {
             timestamp_from_secs(1),
         ).unwrap();
         assert!(join(&[first.clone(), second]).is_err());
-        assert_eq!(join(&[first.clone(), first.clone()]).unwrap().len() > first.len(), true);
+        assert!(join(&[first.clone(), first.clone()]).unwrap().len() > first.len());
     }
 }

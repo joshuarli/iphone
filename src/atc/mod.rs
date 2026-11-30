@@ -268,7 +268,6 @@ impl Client {
                     return Ok(Session {
                         client: self,
                         signer,
-                        media_anchor: expected_anchor,
                         finished: templates.finished,
                         phase: Phase::Ready,
                         assets: Vec::new(),
@@ -288,7 +287,6 @@ impl Client {
 pub struct Session {
     client: Client,
     signer: signing::FixedHostSession,
-    media_anchor: u32,
     finished: Value,
     phase: Phase,
     assets: Vec<AssetRequest>,
@@ -313,10 +311,6 @@ pub const PART_ARTWORK: u64 = 2;
 pub const PART_GENIUS: u64 = 4;
 
 impl Session {
-    pub fn media_anchor(&self) -> u32 {
-        self.media_anchor
-    }
-
     /// Stage operation bytes and their signature. Both are read back before
     /// the metadata phase is announced. This is the only AFC write the ATC
     /// session authorizes.
@@ -450,9 +444,9 @@ fn value_path_from<'a>(root: &'a Dictionary, path: &[&str]) -> Result<&'a Value>
     let mut current = root;
     for (index, key) in path.iter().enumerate() {
         if index + 1 == path.len() {
-            return current.get(*key).with_context(|| format!("missing ATC field {key}"));
+            return current.get(key).with_context(|| format!("missing ATC field {key}"));
         }
-        current = current.get(*key).and_then(Value::as_dictionary).with_context(|| format!("missing ATC dictionary {key}"))?;
+        current = current.get(key).and_then(Value::as_dictionary).with_context(|| format!("missing ATC dictionary {key}"))?;
     }
     unreachable!()
 }
@@ -593,7 +587,6 @@ mod tests {
             phone.write_all(&frame(&phone_message("AssetManifest", 2, Some(Value::Dictionary(manifest))))).unwrap();
         });
         let mut session = client.connect("0123456789ABCDEF", "test-host", 7).unwrap();
-        assert_eq!(session.media_anchor(), 7);
         session.finish_metadata().unwrap();
         let requests = session.wait_manifest().unwrap().unwrap();
         assert_eq!(requests.len(), 1);

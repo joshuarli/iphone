@@ -35,10 +35,10 @@ impl SignalGuard {
         INTERRUPTED.store(false, Ordering::SeqCst);
         SIGNAL.store(0, Ordering::SeqCst);
         // SAFETY: on_signal only touches atomics and async-signal-safe libc calls.
-        let interrupt = unsafe { libc::signal(libc::SIGINT, on_signal as libc::sighandler_t) };
+        let interrupt = unsafe { libc::signal(libc::SIGINT, on_signal as *const () as libc::sighandler_t) };
         ensure!(interrupt != libc::SIG_ERR, "could not install the SIGINT handler");
         // SAFETY: same handler and preconditions as the SIGINT installation.
-        let terminate = unsafe { libc::signal(libc::SIGTERM, on_signal as libc::sighandler_t) };
+        let terminate = unsafe { libc::signal(libc::SIGTERM, on_signal as *const () as libc::sighandler_t) };
         if terminate == libc::SIG_ERR {
             // SAFETY: restoring the handler this guard installed.
             unsafe { libc::signal(libc::SIGINT, interrupt) };

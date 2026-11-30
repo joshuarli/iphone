@@ -30,11 +30,11 @@ const PHONE_VIDEO_PORT: u64 = 50001;
 const HEVC_FLS: &str = "FLS;MS:-1;LF:-1;LTR;CABAC;POS:0;EOD:1;HTS:2;RR:3;AR:16/9,5/8;XR:16/9,5/8;";
 
 pub struct DisplaySession {
-    core: CoreDevice,
+    _core: CoreDevice,
     display: XpcConn<TcpStream>,
     hid: XpcConn<TcpStream>,
-    audio: Udp,
-    video: Udp,
+    _audio: Udp,
+    _video: Udp,
     ready_at: Instant,
     touch_down: Option<(u16, u16)>,
 }
@@ -56,11 +56,11 @@ impl DisplaySession {
         invoke(&mut display, START, None, video_start)?;
         let hid = core.xpc(HID_SERVICE)?;
         Ok(Self {
-            core,
+            _core: core,
             display,
             hid,
-            audio,
-            video,
+            _audio: audio,
+            _video: video,
             ready_at: Instant::now() + TOUCH_DELAY,
             touch_down: None,
         })

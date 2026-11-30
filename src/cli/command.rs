@@ -13,8 +13,9 @@ Ctrl-C stops after the current operation; a second Ctrl-C forces exit. The
 shell reports 130 for SIGINT or 143 for SIGTERM. Saved files are kept; rerun
 resumes.";
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum CommandId {
+    #[default]
     Root,
     Device,
     DeviceList,
@@ -232,11 +233,13 @@ pub const fn with_default(mut option: OptionSpec, default: &'static str) -> Opti
     option
 }
 
+#[cfg(test)]
 pub const fn with_env(mut option: OptionSpec, env: &'static str) -> OptionSpec {
     option.env = Some(env);
     option
 }
 
+#[cfg(test)]
 pub const fn repeatable(mut option: OptionSpec) -> OptionSpec {
     option.repeatable = true;
     option
@@ -274,7 +277,8 @@ fn inherited_options(options: &[OptionSpec]) -> Vec<OptionSpec> {
     options.iter().copied().filter(|option| option.inherited).collect()
 }
 
-fn child(
+#[derive(Default)]
+struct ChildSpec {
     id: CommandId,
     name: &'static str,
     about: &'static str,
@@ -283,9 +287,10 @@ fn child(
     subcommands: Vec<CommandSpec>,
     examples: &'static [&'static str],
     subcommand_required: bool,
-    inherited: &[OptionSpec],
-) -> CommandSpec {
-    let mut options = local_options;
+}
+
+fn child(spec: ChildSpec, inherited: &[OptionSpec]) -> CommandSpec {
+    let ChildSpec { id, name, about, local_options: mut options, positionals, subcommands, examples, subcommand_required } = spec;
     options.extend_from_slice(inherited);
     CommandSpec {
         id,
@@ -302,54 +307,53 @@ fn child(
 fn device_spec(inherited: &[OptionSpec]) -> CommandSpec {
     let nested = inherited_options(inherited);
     child(
-        CommandId::Device,
-        "device",
-        "Show the active iPhone, or list attached phones.",
-        Vec::new(),
-        Vec::new(),
-        vec![
-            child(
-                CommandId::DeviceList,
-                "list",
-                "List attached devices, names, iOS versions and pairing state.",
-                Vec::new(),
-                Vec::new(),
-                Vec::new(),
-                DEVICE_LIST_EXAMPLES,
-                false,
-                &nested,
-            ),
-            child(
-                CommandId::DeviceDeveloperMode,
-                "reveal-developer-mode",
-                "Reveal the Developer Mode toggle in Settings without enabling it.",
-                Vec::new(),
-                Vec::new(),
-                Vec::new(),
-                DEVICE_DEVELOPER_MODE_EXAMPLES,
-                false,
-                &nested,
-            ),
-            child(
-                CommandId::DeviceBattery,
-                "battery",
-                "Report the device's gas-gauge data as the phone reports it.",
-                vec![flag(
-                    OptionId::Json,
-                    None,
-                    "json",
-                    "print the gas-gauge dictionary as JSON",
-                    false,
-                )],
-                Vec::new(),
-                Vec::new(),
-                DEVICE_BATTERY_EXAMPLES,
-                false,
-                &nested,
-            ),
-        ],
-        DEVICE_EXAMPLES,
-        false,
+        ChildSpec {
+            id: CommandId::Device,
+            name: "device",
+            about: "Show the active iPhone, or list attached phones.",
+            subcommands: vec![
+                child(
+                    ChildSpec {
+                        id: CommandId::DeviceList,
+                        name: "list",
+                        about: "List attached devices, names, iOS versions and pairing state.",
+                        examples: DEVICE_LIST_EXAMPLES,
+                        ..Default::default()
+                    },
+                    &nested,
+                ),
+                child(
+                    ChildSpec {
+                        id: CommandId::DeviceDeveloperMode,
+                        name: "reveal-developer-mode",
+                        about: "Reveal the Developer Mode toggle in Settings without enabling it.",
+                        examples: DEVICE_DEVELOPER_MODE_EXAMPLES,
+                        ..Default::default()
+                    },
+                    &nested,
+                ),
+                child(
+                    ChildSpec {
+                        id: CommandId::DeviceBattery,
+                        name: "battery",
+                        about: "Report the device's gas-gauge data as the phone reports it.",
+                        local_options: vec![
+                            flag(
+                                OptionId::Json,
+                                None,
+                                "json",
+                                "print the gas-gauge dictionary as JSON",
+                                false,
+                            )],
+                        examples: DEVICE_BATTERY_EXAMPLES,
+                        ..Default::default()
+                    },
+                    &nested,
+                ),
+            ],
+            examples: DEVICE_EXAMPLES,
+            ..Default::default()
+        },
         inherited,
     )
 }
@@ -357,69 +361,75 @@ fn device_spec(inherited: &[OptionSpec]) -> CommandSpec {
 fn settings_spec(inherited: &[OptionSpec]) -> CommandSpec {
     let nested = inherited_options(inherited);
     child(
-        CommandId::Settings,
-        "settings",
-        "Inspect settings and their observed capabilities on the selected phone.",
-        Vec::new(),
-        Vec::new(),
-        vec![
-            child(
-                CommandId::SettingsList,
-                "list",
-                "List declared settings with what this phone actually reports.",
-                vec![flag(
-                    OptionId::Json,
-                    None,
-                    "json",
-                    "print the capability record as JSON",
-                    false,
-                )],
-                Vec::new(),
-                Vec::new(),
-                SETTINGS_LIST_EXAMPLES,
-                false,
-                &nested,
-            ),
-            child(
-                CommandId::SettingsGet,
-                "get",
-                "Read one declared setting from the selected phone.",
-                vec![flag(
-                    OptionId::Json,
-                    None,
-                    "json",
-                    "print the value as JSON",
-                    false,
-                )],
-                vec![positional("KEY", true, "declared setting to read")],
-                Vec::new(),
-                SETTINGS_GET_EXAMPLES,
-                false,
-                &nested,
-            ),
-            child(
-                CommandId::SettingsSet,
-                "set",
-                "Write one declared setting and read it back.",
-                vec![flag(
-                    OptionId::Json,
-                    None,
-                    "json",
-                    "print the write outcome as JSON",
-                    false,
-                )],
-                vec![
-                    positional("KEY", true, "declared setting to write"),
-                    positional("VALUE", true, "value to write"),
-                ],
-                Vec::new(),
-                SETTINGS_SET_EXAMPLES,
-                false,
-                &nested,
-            ),
-        ],
-        SETTINGS_EXAMPLES,
-        true,
+        ChildSpec {
+            id: CommandId::Settings,
+            name: "settings",
+            about: "Inspect settings and their observed capabilities on the selected phone.",
+            subcommands: vec![
+                child(
+                    ChildSpec {
+                        id: CommandId::SettingsList,
+                        name: "list",
+                        about: "List declared settings with what this phone actually reports.",
+                        local_options: vec![
+                            flag(
+                                OptionId::Json,
+                                None,
+                                "json",
+                                "print the capability record as JSON",
+                                false,
+                            )],
+                        examples: SETTINGS_LIST_EXAMPLES,
+                        ..Default::default()
+                    },
+                    &nested,
+                ),
+                child(
+                    ChildSpec {
+                        id: CommandId::SettingsGet,
+                        name: "get",
+                        about: "Read one declared setting from the selected phone.",
+                        local_options: vec![
+                            flag(
+                                OptionId::Json,
+                                None,
+                                "json",
+                                "print the value as JSON",
+                                false,
+                            )],
+                        positionals: vec![positional("KEY", true, "declared setting to read")],
+                        examples: SETTINGS_GET_EXAMPLES,
+                        ..Default::default()
+                    },
+                    &nested,
+                ),
+                child(
+                    ChildSpec {
+                        id: CommandId::SettingsSet,
+                        name: "set",
+                        about: "Write one declared setting and read it back.",
+                        local_options: vec![
+                            flag(
+                                OptionId::Json,
+                                None,
+                                "json",
+                                "print the write outcome as JSON",
+                                false,
+                            )],
+                        positionals: vec![
+                            positional("KEY", true, "declared setting to write"),
+                            positional("VALUE", true, "value to write"),
+                        ],
+                        examples: SETTINGS_SET_EXAMPLES,
+                        ..Default::default()
+                    },
+                    &nested,
+                ),
+            ],
+            examples: SETTINGS_EXAMPLES,
+            subcommand_required: true,
+            ..Default::default()
+        },
         inherited,
     )
 }
@@ -427,54 +437,58 @@ fn settings_spec(inherited: &[OptionSpec]) -> CommandSpec {
 fn coredevice_spec(inherited: &[OptionSpec]) -> CommandSpec {
     let nested = inherited_options(inherited);
     child(
-        CommandId::CoreDevice,
-        "coredevice",
-        "Inspect the USB CoreDevice tunnel and its discovered services.",
-        Vec::new(),
-        Vec::new(),
-        vec![child(
-            CommandId::CoreDeviceProbe,
-            "probe",
-            "Open a scoped tunnel and report the RSD service map.",
-            vec![flag(
-                OptionId::Json,
-                None,
-                "json",
-                "print the probe result as JSON",
-                false,
-            )],
-            Vec::new(),
-            Vec::new(),
-            COREDEVICE_PROBE_EXAMPLES,
-            false,
-            &nested,
-        )],
-        COREDEVICE_EXAMPLES,
-        true,
+        ChildSpec {
+            id: CommandId::CoreDevice,
+            name: "coredevice",
+            about: "Inspect the USB CoreDevice tunnel and its discovered services.",
+            subcommands: vec![
+                child(
+                    ChildSpec {
+                        id: CommandId::CoreDeviceProbe,
+                        name: "probe",
+                        about: "Open a scoped tunnel and report the RSD service map.",
+                        local_options: vec![
+                            flag(
+                                OptionId::Json,
+                                None,
+                                "json",
+                                "print the probe result as JSON",
+                                false,
+                            )],
+                        examples: COREDEVICE_PROBE_EXAMPLES,
+                        ..Default::default()
+                    },
+                    &nested,
+                )],
+            examples: COREDEVICE_EXAMPLES,
+            subcommand_required: true,
+            ..Default::default()
+        },
         inherited,
     )
 }
 
 fn screenshot_spec(inherited: &[OptionSpec]) -> CommandSpec {
     child(
-        CommandId::Screenshot,
-        "screenshot",
-        "Capture the phone's screen to a local file.",
-        vec![with_default(
-            value(
-                OptionId::Format,
-                None,
-                "format",
-                "FORMAT",
-                "image encoding: png or jpeg",
-                false,
-            ),
-            "png",
-        )],
-        vec![positional_path("PATH", true, "local file to write")],
-        Vec::new(),
-        SCREENSHOT_EXAMPLES,
-        false,
+        ChildSpec {
+            id: CommandId::Screenshot,
+            name: "screenshot",
+            about: "Capture the phone's screen to a local file.",
+            local_options: vec![with_default(
+                value(
+                    OptionId::Format,
+                    None,
+                    "format",
+                    "FORMAT",
+                    "image encoding: png or jpeg",
+                    false,
+                ),
+                "png",
+            )],
+            positionals: vec![positional_path("PATH", true, "local file to write")],
+            examples: SCREENSHOT_EXAMPLES,
+            ..Default::default()
+        },
         inherited,
     )
 }
@@ -482,37 +496,37 @@ fn screenshot_spec(inherited: &[OptionSpec]) -> CommandSpec {
 fn clipboard_spec(inherited: &[OptionSpec]) -> CommandSpec {
     let nested = inherited_options(inherited);
     child(
-        CommandId::Clipboard,
-        "clipboard",
-        "Read or replace the phone's general clipboard.",
-        Vec::new(),
-        Vec::new(),
-        vec![
-            child(
-                CommandId::ClipboardGet,
-                "get",
-                "Print text from the phone's clipboard.",
-                Vec::new(),
-                Vec::new(),
-                Vec::new(),
-                CLIPBOARD_GET_EXAMPLES,
-                false,
-                &nested,
-            ),
-            child(
-                CommandId::ClipboardSet,
-                "set",
-                "Replace the phone's clipboard with text.",
-                Vec::new(),
-                vec![positional("TEXT", true, "text to place on the clipboard")],
-                Vec::new(),
-                CLIPBOARD_SET_EXAMPLES,
-                false,
-                &nested,
-            ),
-        ],
-        CLIPBOARD_EXAMPLES,
-        true,
+        ChildSpec {
+            id: CommandId::Clipboard,
+            name: "clipboard",
+            about: "Read or replace the phone's general clipboard.",
+            subcommands: vec![
+                child(
+                    ChildSpec {
+                        id: CommandId::ClipboardGet,
+                        name: "get",
+                        about: "Print text from the phone's clipboard.",
+                        examples: CLIPBOARD_GET_EXAMPLES,
+                        ..Default::default()
+                    },
+                    &nested,
+                ),
+                child(
+                    ChildSpec {
+                        id: CommandId::ClipboardSet,
+                        name: "set",
+                        about: "Replace the phone's clipboard with text.",
+                        positionals: vec![positional("TEXT", true, "text to place on the clipboard")],
+                        examples: CLIPBOARD_SET_EXAMPLES,
+                        ..Default::default()
+                    },
+                    &nested,
+                ),
+            ],
+            examples: CLIPBOARD_EXAMPLES,
+            subcommand_required: true,
+            ..Default::default()
+        },
         inherited,
     )
 }
@@ -520,37 +534,39 @@ fn clipboard_spec(inherited: &[OptionSpec]) -> CommandSpec {
 fn app_spec(inherited: &[OptionSpec]) -> CommandSpec {
     let nested = inherited_options(inherited);
     child(
-        CommandId::App,
-        "app",
-        "Inspect installed apps and launch one by bundle ID.",
-        Vec::new(),
-        Vec::new(),
-        vec![
-            child(
-                CommandId::AppList,
-                "list",
-                "List apps reported by the phone.",
-                vec![flag(OptionId::Json, None, "json", "print the app list as JSON", false)],
-                Vec::new(),
-                Vec::new(),
-                APP_LIST_EXAMPLES,
-                false,
-                &nested,
-            ),
-            child(
-                CommandId::AppLaunch,
-                "launch",
-                "Launch an installed app by bundle identifier.",
-                Vec::new(),
-                vec![positional("BUNDLE_ID", true, "bundle identifier to launch")],
-                Vec::new(),
-                APP_LAUNCH_EXAMPLES,
-                false,
-                &nested,
-            ),
-        ],
-        APP_EXAMPLES,
-        true,
+        ChildSpec {
+            id: CommandId::App,
+            name: "app",
+            about: "Inspect installed apps and launch one by bundle ID.",
+            subcommands: vec![
+                child(
+                    ChildSpec {
+                        id: CommandId::AppList,
+                        name: "list",
+                        about: "List apps reported by the phone.",
+                        local_options: vec![
+                            flag(OptionId::Json, None, "json", "print the app list as JSON", false)],
+                        examples: APP_LIST_EXAMPLES,
+                        ..Default::default()
+                    },
+                    &nested,
+                ),
+                child(
+                    ChildSpec {
+                        id: CommandId::AppLaunch,
+                        name: "launch",
+                        about: "Launch an installed app by bundle identifier.",
+                        positionals: vec![positional("BUNDLE_ID", true, "bundle identifier to launch")],
+                        examples: APP_LAUNCH_EXAMPLES,
+                        ..Default::default()
+                    },
+                    &nested,
+                ),
+            ],
+            examples: APP_EXAMPLES,
+            subcommand_required: true,
+            ..Default::default()
+        },
         inherited,
     )
 }
@@ -558,24 +574,26 @@ fn app_spec(inherited: &[OptionSpec]) -> CommandSpec {
 fn orientation_spec(inherited: &[OptionSpec]) -> CommandSpec {
     let nested = inherited_options(inherited);
     child(
-        CommandId::Orientation,
-        "orientation",
-        "Report and change the phone's orientation.",
-        Vec::new(),
-        Vec::new(),
-        vec![child(
-            CommandId::OrientationRotate,
-            "rotate",
-            "Rotate the phone and report the resulting state.",
-            Vec::new(),
-            vec![positional("DIRECTION", true, "left or right")],
-            Vec::new(),
-            ORIENTATION_ROTATE_EXAMPLES,
-            false,
-            &nested,
-        )],
-        ORIENTATION_EXAMPLES,
-        true,
+        ChildSpec {
+            id: CommandId::Orientation,
+            name: "orientation",
+            about: "Report and change the phone's orientation.",
+            subcommands: vec![
+                child(
+                    ChildSpec {
+                        id: CommandId::OrientationRotate,
+                        name: "rotate",
+                        about: "Rotate the phone and report the resulting state.",
+                        positionals: vec![positional("DIRECTION", true, "left or right")],
+                        examples: ORIENTATION_ROTATE_EXAMPLES,
+                        ..Default::default()
+                    },
+                    &nested,
+                )],
+            examples: ORIENTATION_EXAMPLES,
+            subcommand_required: true,
+            ..Default::default()
+        },
         inherited,
     )
 }
@@ -583,24 +601,27 @@ fn orientation_spec(inherited: &[OptionSpec]) -> CommandSpec {
 fn springboard_spec(inherited: &[OptionSpec]) -> CommandSpec {
     let nested = inherited_options(inherited);
     child(
-        CommandId::Springboard,
-        "springboard",
-        "Read home-screen state from SpringBoard Services.",
-        Vec::new(),
-        Vec::new(),
-        vec![child(
-            CommandId::SpringboardIcons,
-            "icons",
-            "Read the home-screen icon layout without changing it.",
-            vec![flag(OptionId::Json, None, "json", "print the icon state as JSON", false)],
-            Vec::new(),
-            Vec::new(),
-            SPRINGBOARD_ICONS_EXAMPLES,
-            false,
-            &nested,
-        )],
-        SPRINGBOARD_EXAMPLES,
-        true,
+        ChildSpec {
+            id: CommandId::Springboard,
+            name: "springboard",
+            about: "Read home-screen state from SpringBoard Services.",
+            subcommands: vec![
+                child(
+                    ChildSpec {
+                        id: CommandId::SpringboardIcons,
+                        name: "icons",
+                        about: "Read the home-screen icon layout without changing it.",
+                        local_options: vec![
+                            flag(OptionId::Json, None, "json", "print the icon state as JSON", false)],
+                        examples: SPRINGBOARD_ICONS_EXAMPLES,
+                        ..Default::default()
+                    },
+                    &nested,
+                )],
+            examples: SPRINGBOARD_EXAMPLES,
+            subcommand_required: true,
+            ..Default::default()
+        },
         inherited,
     )
 }
@@ -608,44 +629,47 @@ fn springboard_spec(inherited: &[OptionSpec]) -> CommandSpec {
 fn shortcuts_spec(inherited: &[OptionSpec]) -> CommandSpec {
     let nested = inherited_options(inherited);
     child(
-        CommandId::Shortcuts,
-        "shortcuts",
-        "Launch an installed shortcut through a URL payload.",
-        Vec::new(),
-        Vec::new(),
-        vec![child(
-            CommandId::ShortcutsRun,
-            "run",
-            "Launch a named shortcut; completion is not claimed.",
-            vec![
-                value(
-                    OptionId::Input,
-                    None,
-                    "input",
-                    "INPUT",
-                    "text input passed to the shortcut",
-                    false,
-                ),
-                with_default(
-                    value(
-                        OptionId::Bundle,
-                        None,
-                        "bundle",
-                        "BUNDLE_ID",
-                        "bundle identifier of the Shortcuts app",
-                        false,
-                    ),
-                    "com.apple.shortcuts",
-                ),
-            ],
-            vec![positional("NAME", true, "installed shortcut name")],
-            Vec::new(),
-            SHORTCUTS_RUN_EXAMPLES,
-            false,
-            &nested,
-        )],
-        SHORTCUTS_EXAMPLES,
-        true,
+        ChildSpec {
+            id: CommandId::Shortcuts,
+            name: "shortcuts",
+            about: "Launch an installed shortcut through a URL payload.",
+            subcommands: vec![
+                child(
+                    ChildSpec {
+                        id: CommandId::ShortcutsRun,
+                        name: "run",
+                        about: "Launch a named shortcut; completion is not claimed.",
+                        local_options: vec![
+                            value(
+                                OptionId::Input,
+                                None,
+                                "input",
+                                "INPUT",
+                                "text input passed to the shortcut",
+                                false,
+                            ),
+                            with_default(
+                                value(
+                                    OptionId::Bundle,
+                                    None,
+                                    "bundle",
+                                    "BUNDLE_ID",
+                                    "bundle identifier of the Shortcuts app",
+                                    false,
+                                ),
+                                "com.apple.shortcuts",
+                            ),
+                        ],
+                        positionals: vec![positional("NAME", true, "installed shortcut name")],
+                        examples: SHORTCUTS_RUN_EXAMPLES,
+                        ..Default::default()
+                    },
+                    &nested,
+                )],
+            examples: SHORTCUTS_EXAMPLES,
+            subcommand_required: true,
+            ..Default::default()
+        },
         inherited,
     )
 }
@@ -653,27 +677,29 @@ fn shortcuts_spec(inherited: &[OptionSpec]) -> CommandSpec {
 fn hid_spec(inherited: &[OptionSpec]) -> CommandSpec {
     let nested = inherited_options(inherited);
     child(
-        CommandId::Hid,
-        "hid",
-        "Send touch input over CoreDevice with a display session.",
-        Vec::new(),
-        Vec::new(),
-        vec![child(
-            CommandId::HidTap,
-            "tap",
-            "Hold and release one touch; screen coordinates are 0-65535.",
-            Vec::new(),
-            vec![
-                positional("X", true, "horizontal position, 0-65535"),
-                positional("Y", true, "vertical position, 0-65535"),
-            ],
-            Vec::new(),
-            HID_TAP_EXAMPLES,
-            false,
-            &nested,
-        )],
-        HID_EXAMPLES,
-        true,
+        ChildSpec {
+            id: CommandId::Hid,
+            name: "hid",
+            about: "Send touch input over CoreDevice with a display session.",
+            subcommands: vec![
+                child(
+                    ChildSpec {
+                        id: CommandId::HidTap,
+                        name: "tap",
+                        about: "Hold and release one touch; screen coordinates are 0-65535.",
+                        positionals: vec![
+                            positional("X", true, "horizontal position, 0-65535"),
+                            positional("Y", true, "vertical position, 0-65535"),
+                        ],
+                        examples: HID_TAP_EXAMPLES,
+                        ..Default::default()
+                    },
+                    &nested,
+                )],
+            examples: HID_EXAMPLES,
+            subcommand_required: true,
+            ..Default::default()
+        },
         inherited,
     )
 }
@@ -681,53 +707,55 @@ fn hid_spec(inherited: &[OptionSpec]) -> CommandSpec {
 fn sync_spec(inherited: &[OptionSpec]) -> CommandSpec {
     let nested = inherited_options(inherited);
     child(
-        CommandId::Sync,
-        "sync",
-        "Sync a media kind with the selected phone.",
-        Vec::new(),
-        Vec::new(),
-        vec![
-            child(
-                CommandId::SyncMusic,
-                "music",
-                "Make a music folder authoritative for the phone's Music app.",
-                vec![
-                    flag(
-                        OptionId::DryRun,
-                        None,
-                        "dry-run",
-                        "plan and verify without any catalogue, media or staging mutation",
-                        false,
-                    ),
-                    flag(
-                        OptionId::Verify,
-                        None,
-                        "verify",
-                        "rehash all source and phone audio before planning",
-                        false,
-                    ),
-                    flag(
-                        OptionId::AllowEmpty,
-                        None,
-                        "allow-empty",
-                        "allow an intentionally empty source to clear the phone",
-                        false,
-                    ),
-                ],
-                vec![positional(
-                    "SOURCE",
-                    true,
-                    "local music folder to mirror into the phone",
-                )],
-                Vec::new(),
-                MUSIC_EXAMPLES,
-                false,
-                &nested,
-            ),
-            photos_spec(&nested),
-        ],
-        SYNC_EXAMPLES,
-        true,
+        ChildSpec {
+            id: CommandId::Sync,
+            name: "sync",
+            about: "Sync a media kind with the selected phone.",
+            subcommands: vec![
+                child(
+                    ChildSpec {
+                        id: CommandId::SyncMusic,
+                        name: "music",
+                        about: "Make a music folder authoritative for the phone's Music app.",
+                        local_options: vec![
+                            flag(
+                                OptionId::DryRun,
+                                None,
+                                "dry-run",
+                                "plan and verify without any catalogue, media or staging mutation",
+                                false,
+                            ),
+                            flag(
+                                OptionId::Verify,
+                                None,
+                                "verify",
+                                "rehash all source and phone audio before planning",
+                                false,
+                            ),
+                            flag(
+                                OptionId::AllowEmpty,
+                                None,
+                                "allow-empty",
+                                "allow an intentionally empty source to clear the phone",
+                                false,
+                            ),
+                        ],
+                        positionals: vec![positional(
+                            "SOURCE",
+                            true,
+                            "local music folder to mirror into the phone",
+                        )],
+                        examples: MUSIC_EXAMPLES,
+                        ..Default::default()
+                    },
+                    &nested,
+                ),
+                photos_spec(&nested),
+            ],
+            examples: SYNC_EXAMPLES,
+            subcommand_required: true,
+            ..Default::default()
+        },
         inherited,
     )
 }
@@ -735,50 +763,52 @@ fn sync_spec(inherited: &[OptionSpec]) -> CommandSpec {
 fn photos_spec(inherited: &[OptionSpec]) -> CommandSpec {
     let nested = inherited_options(inherited);
     child(
-        CommandId::SyncPhotos,
-        "photos",
-        "Pull photos from the selected iPhone to a local directory.",
-        Vec::new(),
-        Vec::new(),
-        vec![child(
-            CommandId::SyncPhotosPull,
-            "pull",
-            "Pull accessible original media from the iPhone into a local archive.",
-            vec![
-                flag(
-                    OptionId::DryRun,
-                    None,
-                    "dry-run",
-                    "print the plan without creating the destination or transferring media",
-                    false,
-                ),
-                flag(
-                    OptionId::Verify,
-                    None,
-                    "verify",
-                    "hash local and phone media before planning",
-                    false,
-                ),
-                flag(
-                    OptionId::Metadata,
-                    None,
-                    "metadata",
-                    "export favorites and album membership alongside the archive",
-                    false,
-                ),
-            ],
-            vec![positional(
-                "DESTINATION",
-                true,
-                "local destination directory for the archive",
-            )],
-            Vec::new(),
-            PULL_EXAMPLES,
-            false,
-            &nested,
-        )],
-        PHOTOS_EXAMPLES,
-        false,
+        ChildSpec {
+            id: CommandId::SyncPhotos,
+            name: "photos",
+            about: "Pull photos from the selected iPhone to a local directory.",
+            subcommands: vec![
+                child(
+                    ChildSpec {
+                        id: CommandId::SyncPhotosPull,
+                        name: "pull",
+                        about: "Pull accessible original media from the iPhone into a local archive.",
+                        local_options: vec![
+                            flag(
+                                OptionId::DryRun,
+                                None,
+                                "dry-run",
+                                "print the plan without creating the destination or transferring media",
+                                false,
+                            ),
+                            flag(
+                                OptionId::Verify,
+                                None,
+                                "verify",
+                                "hash local and phone media before planning",
+                                false,
+                            ),
+                            flag(
+                                OptionId::Metadata,
+                                None,
+                                "metadata",
+                                "export favorites and album membership alongside the archive",
+                                false,
+                            ),
+                        ],
+                        positionals: vec![positional(
+                            "DESTINATION",
+                            true,
+                            "local destination directory for the archive",
+                        )],
+                        examples: PULL_EXAMPLES,
+                        ..Default::default()
+                    },
+                    &nested,
+                )],
+            examples: PHOTOS_EXAMPLES,
+            ..Default::default()
+        },
         inherited,
     )
 }
@@ -809,6 +839,7 @@ impl CommandSpec {
     }
 }
 
+#[cfg(test)]
 pub fn walk<'a>(spec: &'a CommandSpec, out: &mut Vec<&'a CommandSpec>) {
     out.push(spec);
     for subcommand in &spec.subcommands {
@@ -817,7 +848,7 @@ pub fn walk<'a>(spec: &'a CommandSpec, out: &mut Vec<&'a CommandSpec>) {
 }
 
 pub fn spec_for_id(root: &CommandSpec, id: CommandId) -> &CommandSpec {
-    fn find<'a>(spec: &'a CommandSpec, id: CommandId) -> Option<&'a CommandSpec> {
+    fn find(spec: &CommandSpec, id: CommandId) -> Option<&CommandSpec> {
         if spec.id == id {
             return Some(spec);
         }

@@ -515,8 +515,8 @@ fn metadata_is_complete_and_collision_free() {
                 assert!(shorts.insert(short), "duplicate short option -{short}");
             }
             assert!(!option.help.is_empty(), "--{} has no help", option.long);
-            if option.value_name.is_some() {
-                assert!(option.value_name.unwrap().chars().all(|c| c.is_ascii_uppercase() || c == '_'));
+            if let Some(value_name) = option.value_name {
+                assert!(value_name.chars().all(|c| c.is_ascii_uppercase() || c == '_'));
             }
             option_ids.insert(option.id);
         }

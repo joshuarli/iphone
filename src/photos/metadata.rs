@@ -177,7 +177,7 @@ fn parse_connection(connection: &Connection) -> Result<Index> {
         }
     }
 
-    let albums = columns(&connection, "ZGENERICALBUM")?;
+    let albums = columns(connection, "ZGENERICALBUM")?;
     let title = column(&albums, "ZTITLE")?;
     ensure!(albums.iter().any(|field| field == "ZKIND"), "Photos.sqlite has no ZKIND column");
     let join = asset_album_join(connection)?;

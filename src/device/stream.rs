@@ -63,7 +63,7 @@ impl Write for Socket {
 
 pub enum Stream {
     Plain(Socket),
-    Tls(rustls::StreamOwned<rustls::ClientConnection, Socket>),
+    Tls(Box<rustls::StreamOwned<rustls::ClientConnection, Socket>>),
 }
 
 impl Stream {
@@ -75,15 +75,11 @@ impl Stream {
         Self::Plain(Socket::Tcp(socket))
     }
 
-    pub fn is_tls(&self) -> bool {
-        matches!(self, Self::Tls(_))
-    }
-
     pub fn into_tls_parts(self) -> Result<(rustls::ClientConnection, Socket)> {
         let Self::Tls(stream) = self else {
             bail!("CoreDeviceProxy requires a TLS stream");
         };
-        let rustls::StreamOwned { conn, sock } = stream;
+        let rustls::StreamOwned { conn, sock } = *stream;
         Ok((conn, sock))
     }
 
@@ -114,7 +110,7 @@ impl Stream {
         let name = ServerName::try_from("Device").context("invalid TLS server name")?;
         let connection = rustls::ClientConnection::new(config, name.to_owned())
             .context("creating TLS client connection")?;
-        Ok(Self::Tls(rustls::StreamOwned::new(connection, socket)))
+        Ok(Self::Tls(Box::new(rustls::StreamOwned::new(connection, socket))))
     }
 }
 
