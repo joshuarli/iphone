@@ -2,7 +2,8 @@ use std::{
     io::{self, ErrorKind, Read, Write},
     net::TcpStream,
     os::unix::net::UnixStream,
-    sync::{Arc, atomic::{AtomicBool, Ordering}},
+    sync::Arc,
+    sync::atomic::{AtomicBool, Ordering},
     time::Duration,
 };
 

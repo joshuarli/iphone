@@ -11,7 +11,8 @@ pub mod usbmuxd;
 
 use std::{
     net::{IpAddr, SocketAddr, ToSocketAddrs},
-    sync::{Arc, atomic::AtomicBool},
+    sync::Arc,
+    sync::atomic::AtomicBool,
     time::Duration,
 };
 

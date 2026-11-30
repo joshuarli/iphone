@@ -1274,6 +1274,28 @@ mod tests {
         }
     }
 
+    struct OwnedAfcPeer(Option<std::thread::JoinHandle<()>>);
+
+    impl OwnedAfcPeer {
+        fn start() -> (Self, Afc) {
+            let (local, phone) = UnixStream::pair().unwrap();
+            let events = Arc::new(Mutex::new(Vec::new()));
+            let worker = std::thread::Builder::new()
+                .name("iphone-afc-peer".to_owned())
+                .spawn(move || serve_afc(phone, None, events))
+                .unwrap();
+            (Self(Some(worker)), Afc::new(Stream::plain(local)))
+        }
+    }
+
+    impl Drop for OwnedAfcPeer {
+        fn drop(&mut self) {
+            if let Some(worker) = self.0.take() {
+                let _ = worker.join();
+            }
+        }
+    }
+
     fn atc_frame(value: &plist::Value) -> Vec<u8> {
         let mut payload = Vec::new();
         value.to_writer_binary(&mut payload).unwrap();
@@ -1635,10 +1657,7 @@ mod tests {
 
     #[test]
     fn a_missing_installed_asset_does_not_abort_observation() {
-        let (local, phone) = UnixStream::pair().unwrap();
-        let events = Arc::new(Mutex::new(Vec::new()));
-        let peer = std::thread::spawn(move || serve_afc(phone, None, events));
-        let mut afc = Afc::new(Stream::plain(local));
+        let (_peer, mut afc) = OwnedAfcPeer::start();
         afc.ensure_dir("iTunes_Control/Music").unwrap();
         afc.write_new("iTunes_Control/Music/present.mp3", b"audio", MAX_AUDIO).unwrap();
         let mut snapshot = plan::tests::sample_snapshot(vec![
@@ -1650,8 +1669,6 @@ mod tests {
         let digests = hash_installed_audio(&mut afc, &snapshot, &DeviceState::default(), false).unwrap();
         assert!(digests.contains_key(&1));
         assert!(!digests.contains_key(&2));
-        drop(afc);
-        peer.join().unwrap();
     }
 
     #[test]
@@ -1668,10 +1685,7 @@ mod tests {
             committed_track(file, 65540, "iTunes_Control/Music/F40/AAAA.mp3".into()),
         ]);
 
-        let (local, phone) = UnixStream::pair().unwrap();
-        let events = Arc::new(Mutex::new(Vec::new()));
-        let peer = std::thread::spawn(move || serve_afc(phone, None, events));
-        let mut afc = Afc::new(Stream::plain(local));
+        let (_peer, mut afc) = OwnedAfcPeer::start();
         afc.ensure_dir("iTunes_Control/Music/F40").unwrap();
         afc.write_new("iTunes_Control/Music/F40/AAAA.mp3", b"changed phone bytes", MAX_AUDIO).unwrap();
         let digests = hash_installed_audio(&mut afc, &snapshot, &state, true).unwrap();
@@ -1681,16 +1695,11 @@ mod tests {
             "a bound track whose phone bytes changed must be replaced: {}",
             plan.format()
         );
-        drop(afc);
-        peer.join().unwrap();
     }
 
     #[test]
     fn cleanup_removes_the_pre_rename_staging_name() {
-        let (local, phone) = UnixStream::pair().unwrap();
-        let events = Arc::new(Mutex::new(Vec::new()));
-        let peer = std::thread::spawn(move || serve_afc(phone, None, events));
-        let mut afc = Afc::new(Stream::plain(local));
+        let (_peer, mut afc) = OwnedAfcPeer::start();
         afc.ensure_dir("Airlock/Media/Artwork").unwrap();
         let paths = ["Airlock/Media/42.mp3", "Airlock/Media/42", "Airlock/Media/Artwork/42"];
         for path in paths {
@@ -1709,7 +1718,5 @@ mod tests {
         for path in paths {
             assert!(!afc.exists(path).unwrap(), "{path} survived cleanup");
         }
-        drop(afc);
-        peer.join().unwrap();
     }
 }
