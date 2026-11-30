@@ -52,21 +52,48 @@ impl From<anyhow::Error> for AppError {
 }
 
 #[derive(Parser)]
-#[command(name = "iphone", version, about = "Mirror one music folder into an iPhone's Music app")]
+#[command(
+    name = "iphone",
+    version,
+    about = "Mirror local media into one iPhone over USB",
+    after_help = "Examples:\n  iphone device\n  iphone device list\n  iphone -d <UDID> sync music ~/Music --dry-run"
+)]
 struct Cli {
+    #[arg(short = 'd', long, global = true, help = "target one iPhone by UDID (required when more than one is attached)")]
+    device: Option<String>,
     #[command(subcommand)]
     command: Command,
 }
 
 #[derive(Subcommand)]
 enum Command {
-    /// List attached USB devices and their trust state.
-    Devices,
-    /// Make the source folder authoritative for the selected phone.
+    /// Show the active iPhone, or list attached phones.
+    #[command(after_help = "Examples:\n  iphone device\n  iphone device list")]
+    Device {
+        #[command(subcommand)]
+        action: Option<DeviceAction>,
+    },
+    /// Sync a media kind into the selected phone.
+    #[command(after_help = "Examples:\n  iphone sync music ~/Music --dry-run\n  iphone sync photos")]
     Sync {
+        #[command(subcommand)]
+        target: SyncTarget,
+    },
+}
+
+#[derive(Subcommand)]
+enum DeviceAction {
+    /// List attached USB devices, names, iOS versions and pairing state.
+    #[command(after_help = "Example: iphone device list")]
+    List,
+}
+
+#[derive(Subcommand)]
+enum SyncTarget {
+    /// Make a music folder authoritative for the phone's Music app.
+    #[command(after_help = "Example: iphone -d <UDID> sync music ~/Music")]
+    Music {
         source: PathBuf,
-        #[arg(long, help = "target UDID (required when more than one phone is attached)")]
-        device: Option<String>,
         #[arg(long, help = "plan and verify without any catalogue, media or staging mutation")]
         dry_run: bool,
         #[arg(long, help = "rehash all source and phone audio before planning")]
@@ -74,15 +101,26 @@ enum Command {
         #[arg(long, help = "allow an intentionally empty source to clear the phone")]
         allow_empty: bool,
     },
+    /// Mirror photos into the phone's Photos app (not available yet).
+    #[command(after_help = "Example: iphone sync photos")]
+    Photos,
 }
 
 pub fn run() -> Result<(), AppError> {
     let cli = Cli::parse();
     match cli.command {
-        Command::Devices => devices().map_err(AppError::from),
-        Command::Sync { source, device, dry_run, verify, allow_empty } => {
-            sync(&source, device.as_deref(), dry_run, verify, allow_empty)
-        }
+        Command::Device { action } => match action {
+            None => device_status(cli.device.as_deref()).map_err(|e| AppError::new(3, e)),
+            Some(DeviceAction::List) => devices().map_err(|e| AppError::new(3, e)),
+        },
+        Command::Sync { target } => match target {
+            SyncTarget::Music { source, dry_run, verify, allow_empty } => {
+                sync(&source, cli.device.as_deref(), dry_run, verify, allow_empty)
+            }
+            SyncTarget::Photos => {
+                Err(AppError::new(2, anyhow::anyhow!("photos sync is not implemented yet")))
+            }
+        },
     }
 }
 
@@ -106,6 +144,19 @@ fn devices() -> Result<()> {
         let trusted = mux.pair_record(&device.udid).is_ok();
         println!("\t{}", if trusted { "paired" } else { "not trusted — unlock and choose Trust" });
     }
+    Ok(())
+}
+
+fn device_status(device_udid: Option<&str>) -> Result<()> {
+    let device = ConnectedDevice::discover(device_udid)?;
+    let info = device.device_info();
+    println!("{}", info.name);
+    println!("\tUDID: {}", info.udid);
+    println!("\tiOS: {}", info.ios);
+    if let Some(model) = &info.model {
+        println!("\tModel: {model}");
+    }
+    println!("\tStatus: connected and paired over USB");
     Ok(())
 }
 
@@ -654,6 +705,33 @@ mod tests {
         os::unix::net::UnixStream,
         sync::{Arc, Mutex},
     };
+
+    #[test]
+    fn command_routes_use_one_selected_device() {
+        let music = Cli::try_parse_from([
+            "iphone", "-d", "ABC123", "sync", "music", "/Music", "--dry-run",
+        ])
+        .expect("music command parses");
+        assert_eq!(music.device.as_deref(), Some("ABC123"));
+        match music.command {
+            Command::Sync { target: SyncTarget::Music { source, dry_run, .. } } => {
+                assert_eq!(source, PathBuf::from("/Music"));
+                assert!(dry_run);
+            }
+            _ => panic!("expected music sync target"),
+        }
+
+        let photos = Cli::try_parse_from(["iphone", "sync", "photos"])
+            .expect("photos command parses");
+        assert!(matches!(photos.command, Command::Sync { target: SyncTarget::Photos }));
+
+        let status = Cli::try_parse_from(["iphone", "device"]).expect("device status parses");
+        assert!(matches!(status.command, Command::Device { action: None }));
+
+        let list = Cli::try_parse_from(["iphone", "device", "list"])
+            .expect("device list parses");
+        assert!(matches!(list.command, Command::Device { action: Some(DeviceAction::List) }));
+    }
 
     struct TempDir(std::path::PathBuf);
     impl TempDir {

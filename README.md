@@ -18,15 +18,23 @@ Requires macOS and a paired iPhone. Build from source with
 ## Run it
 
 ```sh
-iphone devices
-iphone sync "$HOME/Music" --device <UDID> --dry-run
-iphone sync "$HOME/Music" --device <UDID>
-iphone sync "$HOME/Music" --device <UDID> --verify
+iphone device
+iphone device list
+iphone -d <UDID> sync music "$HOME/Music" --dry-run
+iphone -d <UDID> sync music "$HOME/Music"
+iphone -d <UDID> sync music "$HOME/Music" --verify
 ```
 
-`devices` lists attached USB devices, names, iOS versions and pairing state.
-`sync` recurses into the source folder. With one attached phone `--device` may
-be omitted; with zero or several the command refuses to guess.
+`device` reports the active phone's identity, iOS version and pairing state;
+`device list` enumerates attached phones. Every command acts on exactly one
+phone. The global `-d`/`--device <UDID>` selects it by UDID and works before or
+after the subcommand. Without it, a single attached phone is used; zero or
+several attached phones is an error rather than a guess.
+
+`sync` selects a media kind: `music` recurses into the source folder, while
+`photos` is reserved for future support and exits with an error.
+
+The music flags:
 
 - `--dry-run` scans, reads the catalogue and prints the plan. It performs no
   ATC mutation session, staging, upload, initialization or state write.
@@ -36,10 +44,10 @@ be omitted; with zero or several the command refuses to guess.
 - `--allow-empty` is required to clear the phone from an empty source. A
   missing or unreadable root always fails.
 
-`sync` prints the device, scan counts, planned adds/replacements/removals with
-bytes, and progress per bounded batch. Exit codes: `0` success or no-op, `1`
-I/O or internal error, `3` device or pairing error, `4` source, preflight or
-catalogue error, `5` mutation error.
+`sync music` prints the device, scan counts, planned adds/replacements/removals
+with bytes, and progress per bounded batch. Exit codes: `0` success or no-op,
+`1` I/O or internal error, `2` unsupported command, `3` device or pairing
+error, `4` source, preflight or catalogue error, `5` mutation error.
 
 State lives in `~/Library/Application Support/iphone` with mode `0700` for
 the directory and `0600` for `state.json`. Scoping is to the stable UDID,
@@ -67,5 +75,6 @@ boundaries, the recovered signer profile and hardware status are in
 [docs/architecture.md](docs/architecture.md). Build commands are in
 [docs/build.md](docs/build.md).
 
-Licensed under MIT; adapted code and its notices are described in
+The original parts of this project are proprietary. Adapted code remains under
+its own licenses; the required notices and provenance are in
 [UPSTREAM.md](UPSTREAM.md).

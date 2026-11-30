@@ -23,9 +23,10 @@ To qualify on hardware:
 1. Record Mac model, architecture and macOS version, iPhone model and iOS
    version, and the source formats.
 2. Pair the phone with this Mac, unlock it and choose **Trust**.
-3. Run `iphone devices`; confirm the UDID and pairing state.
-4. Run `sync <small-test-folder> --device <UDID> --dry-run`; confirm counts and
-   that no staging directory is created.
+3. Run `iphone device`; confirm the UDID and pairing state. With more than
+   one phone attached, repeat as `iphone -d <UDID> device`.
+4. Run `iphone -d <UDID> sync music <small-test-folder> --dry-run`; confirm
+   counts and that no staging directory is created.
 5. Run the real sync against a designated test phone. In stock Music verify
    visibility, album grouping, track and disc order, artwork and playback.
 6. Repeat with no changes. Confirm the "Nothing to do" output and zero uploads

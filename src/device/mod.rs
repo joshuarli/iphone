@@ -47,7 +47,7 @@ impl ConnectedDevice {
             None => match devices.len() {
                 0 => bail!("no USB iPhone is attached; connect and unlock it, then trust this Mac"),
                 1 => devices.into_iter().next().unwrap(),
-                n => bail!("{n} devices are attached; select one with --device <UDID>"),
+                n => bail!("{n} devices are attached; select one with -d/--device <UDID>"),
             },
         };
         let record_bytes = mux.pair_record(&selected.udid)?;
