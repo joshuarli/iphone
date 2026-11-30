@@ -26,7 +26,10 @@ Local USB or Wi-Fi workflows for one paired iPhone:
 USB needs the phone unlocked and trusted. Wi-Fi needs Wi-Fi sync already enabled
 in Finder and the phone on the same network; this tool does not automate Finder.
 Network service sessions now keep an application heartbeat
-(`com.apple.mobile.heartbeat`) for the command. **Wi-Fi is still being
+(`com.apple.mobile.heartbeat`) for the command. If `usbmuxd` lists no device,
+set `IPHONE_DEVICE_HOST` to the phone's Bonjour hostname or IP and pass
+`-d <UDID>`; the tool then reads that UDID's saved pair record and connects
+over direct TCP. **Wi-Fi is still being
 qualified:** an earlier failure is recorded in
 [docs/testing.md](docs/testing.md#over-wi-fi), and the reliability campaign is
 in [docs/roadmap.md](docs/roadmap.md#wi-fi-reliability). Use a USB cable when a

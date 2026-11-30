@@ -222,6 +222,13 @@ ends option parsing. `-d` is accepted before or after any subcommand. Short
 options cluster, so `-hd` prints the top-level help. `ABC123`, `~/Music` and
 `~/Pictures/Archive` are example values, not required literals.
 
+When `usbmuxd` lists no device, set `IPHONE_DEVICE_HOST` to the phone's Bonjour
+hostname or IP address and pass `-d <UDID>`. The tool reads that UDID's saved
+pair record through `usbmuxd` and opens Lockdown over direct TCP, so discovery
+no longer depends on `ListDevices`. It accepts a bare address, an address with
+a port, or a `.local` name, and prefers IPv4 when the name resolves to both
+families. Without the variable, discovery keeps using the `usbmuxd` list.
+
 `iphone --version` (also `-V`) prints `iphone <version> (git <short-sha>)`. The SHA is
 embedded at build time from git; builds without a git checkout must set
 `IPHONE_GIT_SHA` to a known hexadecimal release SHA, and `unknown` or `dirty`

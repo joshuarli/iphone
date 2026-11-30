@@ -4,9 +4,9 @@ This is the single plan for this repository: all current and future work, and th
 
 ## Status
 
-- State: `active`. Campaign: **Wi-Fi reliability**, made the immediate priority by the owner on 2026-11-29, ahead of the parked CTL items and PM-2. Slice in progress: **WIFI-4** (sustained pull and full photo/video download). WIFI-1 is accepted. Terminal goal: every DCIM asset, including MOV videos, copied to a dedicated directory under `/Volumes/UNTITLED/` without a cable.
-- Last accepted revision: `b9fa67a` (WIFI-1). Integration branch green: `cargo test` 177 passed, 0 failed; `cargo build --release` succeeds; `cargo tree | rg 'tokio|symphonia|ffmpeg'` empty. The earlier green revision was `9f0deb7`; its standards must-fixes and the photos gate findings are folded into that history.
-- Accepted slices: CTL-1, CTL-T, CTL-2, CTL-3, CTL-4, CTL-5, CTL-6, CTL-7 and the Developer Mode reveal command; WI-FI-1 (paired Wi-Fi transport); PM-1 (favorites/album sidecar); WIFI-1 (network heartbeat and ownership).
+- State: `active`. Campaign: **Wi-Fi reliability**, made the immediate priority by the owner on 2026-11-29, ahead of the parked CTL items and PM-2. Slice in progress: **WIFI-4** (sustained pull and full photo/video download). WIFI-1 and WIFI-2 are accepted. Terminal goal: every DCIM asset, including MOV videos, copied to a dedicated directory under `/Volumes/UNTITLED/` without a cable.
+- Last accepted revision: `6e3d774` (WIFI-1 and WIFI-2). Integration branch green: `cargo test` 180 passed, 0 failed; `cargo build --release` succeeds; `cargo tree | rg 'tokio|symphonia|ffmpeg'` empty. The earlier green revision was `9f0deb7`; its standards must-fixes and the photos gate findings are folded into that history.
+- Accepted slices: CTL-1, CTL-T, CTL-2, CTL-3, CTL-4, CTL-5, CTL-6, CTL-7 and the Developer Mode reveal command; WI-FI-1 (paired Wi-Fi transport); PM-1 (favorites/album sidecar); WIFI-1 (network heartbeat and ownership); WIFI-2 (direct endpoint selection).
 - Parked: **app list** (CTL-5 remainder) — `com.apple.coredevice.feature.listapps` acknowledges the request but sends no reply on the 60 s read; retry when XPC side-channel streams are handled. **Shortcuts completion** — launch is accepted and reports a process token, but no installed shortcut with a known name is available to prove the effect.
 - Hardware qualified here: paired iPhone `00008120-00182C5002FB601E` ("Josh's iPhone"), iOS 27.2.1, over USB for CTL with Developer Mode enabled and the developer disk image mounted; paired iPhone `00008101-000D501E22D8001E` ("thanks tim for the nice phone (2)"), iOS 27.2, over Wi-Fi for WI-FI-1. On the latter, `device list`, `device`, a 1665-resource dry run and a four-file live pull (4,158,344 bytes) with clean SIGINT passed before the sync session ended. On the former, `settings get/set` with readback and restore, `device battery`, `coredevice probe`, `screenshot`, `clipboard set/get`, `app launch`, `orientation rotate`, `springboard icons`, `shortcuts run` (launch only) and `hid tap` passed.
 - Next slice: **WIFI-4**. The recorded blocker was usbmuxd listing zero devices and AFC closing its socket immediately; on 2026-11-29 the phone listed over Wi-Fi and a heartbeat-equipped dry run enumerated 1665 resources. Remaining CTL proof is in **Needs environment**. Resume prompt: "resume the roadmap".
@@ -34,7 +34,7 @@ WIFI-1 is accepted and WIFI-4 is next. PM-2 stays behind the download. No ready 
 MOV videos, copied from the paired iPhone into a durable archive on
 `/Volumes/UNTITLED/` without a cable.
 
-**State:** `active`. WIFI-1 is accepted; WIFI-4 is next.
+**State:** `active`. WIFI-1 and WIFI-2 are accepted; WIFI-4 is next.
 
 ### Evidence
 
@@ -48,6 +48,10 @@ MOV videos, copied from the paired iPhone into a durable archive on
 - After WIFI-1, the same dry run completed in 11.77 s with the heartbeat active
   and created no destination. `cargo test`: 177 passed. `cargo build --release`
   succeeds. `cargo tree | rg 'tokio|symphonia|ffmpeg'` prints nothing.
+- After WIFI-1, `iphone device list` reported "No attached devices" while
+  `dns-sd -L` still resolved the phone. With `IPHONE_DEVICE_HOST` set to the
+  Bonjour hostname, `iphone -d <UDID> device` opened a paired Lockdown session
+  over direct TCP and reported the phone's name, iOS version and transport.
 - idevice at `c8fff6d7` supplies the Marco/Polo wire shape. pymobiledevice3 at
   `a7821be5` documents that network services close without an answering
   heartbeat and that a service opened before a lost heartbeat must be recreated.
@@ -80,11 +84,14 @@ MOV videos, copied from the paired iPhone into a durable archive on
   starts one heartbeat before the first network service and keeps it until the
   command ends. Acceptance: `cargo test` 177 passed with wire and worker tests;
   a Wi-Fi dry run enumerated 1665 resources with the heartbeat active.
-- **WIFI-2 — direct endpoint selection (IMS-5, P1).** Connect by known UDID and
-  hostname or IP when `ListDevices` is empty, using that UDID's stored pair
-  record. Add `_apple-mobdev2._tcp` matching with authentication-tag filtering
-  and authenticated UDID verification. Acceptance: a paired phone connects
-  over direct LAN Lockdown with `usbmuxd` listing no device.
+- **WIFI-2 — direct endpoint selection (IMS-5, P1, accepted).** With
+  `IPHONE_DEVICE_HOST` set, a known UDID reads that UDID's stored pair record
+  through `usbmuxd` and opens Lockdown over a hostname or IP without calling
+  `ListDevices`. The resolver accepts a bare address, an address with a port or
+  a `.local` name and prefers IPv4. Acceptance: `iphone -d <UDID> device`
+  succeeded with `iphone device list` reporting no devices. Bonjour matching
+  through `_apple-mobdev2._tcp` with authentication-tag filtering remains
+  deferred: the hostname is supplied by the owner instead of discovered.
 - **WIFI-3 — failure stages and heartbeat loss (IMS-6, P1).** Report TCP
   connected, TLS completed, heartbeat active, service started and first
   response separately. Invalidate services opened before a lost heartbeat and
