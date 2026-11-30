@@ -1,6 +1,7 @@
 pub mod afc;
 pub mod amfi;
 pub mod diagnostics;
+pub mod heartbeat;
 pub mod lockdown;
 pub mod pairing;
 pub mod springboard;
@@ -33,6 +34,7 @@ pub struct ConnectedDevice {
     record: PairRecord,
     device: Device,
     lockdown: Lockdown,
+    heartbeat: Option<heartbeat::Heartbeat>,
 }
 
 fn select_device(devices: Vec<Device>, device_udid: Option<&str>) -> Result<Device> {
@@ -73,7 +75,7 @@ impl ConnectedDevice {
         if !network {
             lockdown.start_session(&record)?;
         }
-        Ok(Self { info, record, device: selected, lockdown })
+        Ok(Self { info, record, device: selected, lockdown, heartbeat: None })
     }
 
     pub fn udid(&self) -> &str {
@@ -92,16 +94,46 @@ impl ConnectedDevice {
         &mut self.lockdown
     }
 
-    fn open_service(&mut self, service: &str, timeout: Duration) -> Result<Stream> {
-        let (port, requires_tls) = self.lockdown.start_service(service)?;
-        let plain = self.device.connect(port)?;
+    fn raw_service(&mut self, service: &str, timeout: Duration) -> Result<Stream> {
+        let (port, requires_tls) = self
+            .lockdown
+            .start_service(service)
+            .with_context(|| format!("starting {service}"))?;
+        let plain = self
+            .device
+            .connect(port)
+            .with_context(|| format!("connecting to {service} on port {port}"))?;
         let mut stream = if requires_tls {
-            plain.upgrade_to_tls(self.record.client_config()?)?
+            plain
+                .upgrade_to_tls(self.record.client_config()?)
+                .with_context(|| format!("upgrading {service} to TLS"))?
         } else {
             plain
         };
         stream.set_timeout(Some(timeout))?;
         Ok(stream)
+    }
+
+    fn ensure_heartbeat(&mut self) -> Result<()> {
+        if !matches!(self.device.transport, Transport::Network(_)) {
+            return Ok(());
+        }
+        if let Some(heartbeat) = &self.heartbeat {
+            if let Some(reason) = heartbeat.lost() {
+                bail!("network heartbeat lost: {reason}");
+            }
+            return Ok(());
+        }
+        let stream = self.raw_service("com.apple.mobile.heartbeat", Duration::from_secs(30))?;
+        self.heartbeat = Some(
+            heartbeat::start(stream).context("starting the network heartbeat")?,
+        );
+        Ok(())
+    }
+
+    fn open_service(&mut self, service: &str, timeout: Duration) -> Result<Stream> {
+        self.ensure_heartbeat()?;
+        self.raw_service(service, timeout)
     }
 
     /// AFC service for file staging and read-only catalogue access.

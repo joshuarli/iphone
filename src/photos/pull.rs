@@ -75,7 +75,7 @@ fn discover(destination: &Path, device_udid: Option<&str>, dry_run: bool) -> Res
     state.bind(&udid, destination)?;
     let afc = device.afc(AFC_TIMEOUT)?;
     if dry_run {
-        return Ok((Connection::DryRun { afc }, state, udid));
+        return Ok((Connection::DryRun { afc, _device: device }, state, udid));
     }
     let mut lock_key = format!("{}:{}", device.udid(), destination.to_string_lossy());
     lock_key.truncate(64);
@@ -85,14 +85,17 @@ fn discover(destination: &Path, device_udid: Option<&str>, dry_run: bool) -> Res
         hex_hash(lock_key.as_bytes()).chars().take(16).collect::<String>()
     )));
     let lock = ProcessLock::acquire(&lock_path).context("acquiring host-side photos pull lock")?;
-    Ok((Connection::Live { _device: device, afc, _lock: lock }, state, udid))
+    Ok((Connection::Live { afc, _device: device, _lock: lock }, state, udid))
 }
 
 enum Connection {
-    DryRun { afc: Afc },
-    Live {
-        _device: ConnectedDevice,
+    DryRun {
         afc: Afc,
+        _device: ConnectedDevice,
+    },
+    Live {
+        afc: Afc,
+        _device: ConnectedDevice,
         _lock: ProcessLock,
     },
 }
@@ -100,7 +103,7 @@ enum Connection {
 impl Connection {
     fn afc_mut(&mut self) -> &mut Afc {
         match self {
-            Self::DryRun { afc } => afc,
+            Self::DryRun { afc, .. } => afc,
             Self::Live { afc, .. } => afc,
         }
     }
@@ -122,7 +125,7 @@ pub fn run(
     let cancel = Cancellation::new();
 
     let result = match &mut connection {
-        Connection::DryRun { afc } => {
+        Connection::DryRun { afc, .. } => {
             let mut source = AfcSource::new(afc);
             dry_run_pass(&mut source, &state, &udid, destination, verify, &mut summary)
         }
