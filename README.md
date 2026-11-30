@@ -16,6 +16,12 @@ Local USB or Wi-Fi workflows for one paired iPhone:
 
 USB needs the phone unlocked and trusted. Wi-Fi needs Wi-Fi sync already enabled
 in Finder and the phone on the same network; this tool does not automate Finder.
+
+CoreDevice configuration settings appear in `settings list` with their
+capability state. On a phone that does not advertise the configuration service
+(for example with Developer Mode off), they are reported as implemented but
+not readable; no value is invented and no write is claimed.
+
 There is no iCloud, companion app, daemon, or photo push in this stage.
 
 ## Get it

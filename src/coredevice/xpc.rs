@@ -53,6 +53,27 @@ impl X {
     }
 }
 
+pub fn to_json(value: &X) -> serde_json::Value {
+    match value {
+        X::Null => serde_json::Value::Null,
+        X::Bool(enabled) => serde_json::Value::Bool(*enabled),
+        X::I64(number) => serde_json::json!(number),
+        X::U64(number) => serde_json::json!(number),
+        X::F64(number) => serde_json::json!(number),
+        X::Date(date) => serde_json::json!(date),
+        X::Data(bytes) => serde_json::Value::String(format!("<{} bytes>", bytes.len())),
+        X::Str(text) => serde_json::Value::String(text.clone()),
+        X::Uuid(bytes) => serde_json::Value::String(
+            uuid::Uuid::from_bytes(*bytes).to_string().to_lowercase(),
+        ),
+        X::Array(values) => serde_json::Value::Array(values.iter().map(to_json).collect()),
+        X::Dict(dictionary) => serde_json::Value::Object(
+            dictionary.iter().map(|(key, value)| (key.clone(), to_json(value))).collect(),
+        ),
+        X::FileTransfer { msg_id, size } => serde_json::json!({ "msgId": msg_id, "size": size }),
+    }
+}
+
 impl From<&str> for X {
     fn from(value: &str) -> Self {
         Self::Str(value.to_owned())
@@ -427,6 +448,25 @@ impl<S: Read + Write> XpcConn<S> {
             }
         }
     }
+
+    pub fn send_device_handshake(&mut self, uuid: uuid::Uuid) -> Result<()> {
+        self.send(
+            xdict(vec![
+                ("MessageType", "Handshake".into()),
+                ("MessagingProtocolVersion", X::U64(7)),
+                ("UUID", X::Uuid(*uuid.as_bytes())),
+                (
+                    "Properties",
+                    xdict(vec![
+                        ("RemoteXPCVersionFlags", X::U64(0x0100_0000_0000_0006)),
+                        ("SensitivePropertiesVisible", X::Bool(true)),
+                    ]),
+                ),
+                ("Services", X::Dict(BTreeMap::new())),
+            ]),
+            0,
+        )
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -466,6 +506,7 @@ pub fn parse_rsd_handshake(message: &X) -> Result<Rsd> {
 
 pub fn rsd_handshake<S: Read + Write>(stream: S) -> Result<Rsd> {
     let mut conn = XpcConn::connect(stream)?;
+    conn.send_device_handshake(stable_host_uuid())?;
     let body = conn.recv_body(CLIENT_SERVER)?;
     parse_rsd_handshake(&body)
 }
@@ -504,6 +545,30 @@ pub fn coredevice_request(device_id: &str, feature: &str, action: Option<&str>, 
         dictionary.insert("CoreDevice.actionIdentifier".to_owned(), action.into());
     }
     request
+}
+
+pub fn coredevice_action_request(device_id: &str, action: &str, input: X, version: &str) -> X {
+    let components: Vec<X> = version
+        .split('.')
+        .filter_map(|part| part.parse::<u64>().ok())
+        .map(X::U64)
+        .collect();
+    xdict(vec![
+        ("CoreDevice.CoreDeviceDDIProtocolVersion", X::I64(2)),
+        ("CoreDevice.action", X::Dict(BTreeMap::new())),
+        (
+            "CoreDevice.coreDeviceVersion",
+            xdict(vec![
+                ("components", X::Array(components)),
+                ("originalComponentsCount", X::I64(2)),
+                ("stringValue", version.into()),
+            ]),
+        ),
+        ("CoreDevice.deviceIdentifier", device_id.into()),
+        ("CoreDevice.input", input),
+        ("CoreDevice.invocationIdentifier", uuid::Uuid::new_v4().to_string().into()),
+        ("CoreDevice.actionIdentifier", action.into()),
+    ])
 }
 
 pub fn stable_host_uuid() -> uuid::Uuid {

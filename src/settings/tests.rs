@@ -68,7 +68,7 @@ fn probe_reports_only_observed_values() {
     }
 
     let capabilities = probe_all(&mut source).expect("probe succeeds");
-    assert_eq!(capabilities.len(), DEFINITIONS.len());
+    assert_eq!(capabilities.len(), DEFINITIONS.iter().filter(|item| item.transport == Transport::Lockdown).count());
     let name = capabilities.iter().find(|capability| capability.id == "device-name").unwrap();
     assert!(name.available_on_this_phone && name.readable);
     assert_eq!(name.value, serde_json::json!("Josh's iPhone"));
@@ -171,6 +171,18 @@ fn apply_reports_unverified_when_readback_differs() {
     let outcome = apply("device-name", "wanted", &mut writer, &mut verifier).unwrap();
     assert!(outcome.applied && !outcome.verified);
     assert!(outcome.note.as_deref().is_some_and(|note| note.contains("readback differs")));
+}
+
+#[test]
+fn unavailable_coredevice_settings_are_listed_without_values() {
+    let capabilities = coredevice_unavailable("service is not advertised");
+    assert_eq!(capabilities.len(), DEFINITIONS.iter().filter(|item| item.transport == Transport::CoreDevice).count());
+    for capability in capabilities {
+        assert!(capability.implemented);
+        assert!(!capability.available_on_this_phone && !capability.readable && !capability.verified);
+        assert_eq!(capability.value, serde_json::Value::Null);
+        assert!(capability.note.as_deref().is_some_and(|note| note.contains("not advertised")));
+    }
 }
 
 #[test]

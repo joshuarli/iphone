@@ -1,5 +1,6 @@
 //! Synchronous CoreDevice transport: CoreDeviceProxy, CDTunnel, RSD and XPC.
 
+pub mod configuration;
 pub mod tunnel;
 pub mod xpc;
 
@@ -57,7 +58,9 @@ impl CoreDevice {
 
     pub fn xpc(&self, service: &str) -> Result<XpcConn<TcpStream>> {
         let stream = self.connect_service(service)?;
-        XpcConn::connect(stream)
+        let mut conn = XpcConn::connect(stream)?;
+        conn.send_device_handshake(self.host_uuid)?;
+        Ok(conn)
     }
 
     pub fn invoke(&self, service: &str, request: xpc::X) -> Result<xpc::X> {

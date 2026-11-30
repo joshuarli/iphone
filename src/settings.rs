@@ -36,6 +36,14 @@ pub const DEFINITIONS: &[Definition] = &[
     Definition { id: "voiceover", domain: Some("com.apple.Accessibility"), key: "VoiceOverTouchEnabledByiTunes", transport: Transport::Lockdown, write_evidence: true },
     Definition { id: "display-inversion", domain: Some("com.apple.Accessibility"), key: "InvertDisplayEnabledByiTunes", transport: Transport::Lockdown, write_evidence: true },
     Definition { id: "developer-mode", domain: Some("com.apple.security.mac.amfi"), key: "DeveloperModeStatus", transport: Transport::Lockdown, write_evidence: false },
+    Definition { id: "appearance", domain: None, key: "com.apple.coredevice.action.getuserinterfacestyle", transport: Transport::CoreDevice, write_evidence: true },
+    Definition { id: "color-filter", domain: None, key: "com.apple.coredevice.action.getcolorfilter", transport: Transport::CoreDevice, write_evidence: true },
+    Definition { id: "text-size", domain: None, key: "com.apple.coredevice.action.getdevicetextsize", transport: Transport::CoreDevice, write_evidence: true },
+    Definition { id: "reduce-motion", domain: None, key: "com.apple.coredevice.action.getreducemotion", transport: Transport::CoreDevice, write_evidence: true },
+    Definition { id: "reduce-transparency", domain: None, key: "com.apple.coredevice.action.getreducetransparency", transport: Transport::CoreDevice, write_evidence: true },
+    Definition { id: "show-borders", domain: None, key: "com.apple.coredevice.action.getshowborders", transport: Transport::CoreDevice, write_evidence: true },
+    Definition { id: "increase-contrast", domain: None, key: "com.apple.coredevice.action.setdeviceincreasecontrast", transport: Transport::CoreDevice, write_evidence: true },
+    Definition { id: "liquid-glass-opacity", domain: None, key: "com.apple.coredevice.action.setliquidglassconfiguration", transport: Transport::CoreDevice, write_evidence: true },
 ];
 
 pub fn definition(id: &str) -> Option<&'static Definition> {
@@ -118,7 +126,7 @@ impl Capability {
             domain: definition.domain.map(str::to_owned),
             key: definition.key.to_owned(),
             transport: transport_name(definition.transport),
-            implemented: definition.transport == Transport::Lockdown,
+            implemented: true,
             available_on_this_phone: false,
             readable: false,
             writable: definition.write_evidence,
@@ -169,6 +177,48 @@ fn probe_definition<S: LockdownValues>(
             .map(Some),
         Transport::CoreDevice => Ok(None),
     }
+}
+
+pub fn coredevice_unavailable(reason: &str) -> Vec<Capability> {
+    DEFINITIONS
+        .iter()
+        .filter(|definition| definition.transport == Transport::CoreDevice)
+        .map(|definition| {
+            let mut capability = Capability::new(definition);
+            capability.note = Some(reason.to_owned());
+            capability
+        })
+        .collect()
+}
+
+pub fn probe_coredevice<T: crate::coredevice::configuration::XpcTransport>(
+    client: &mut crate::coredevice::configuration::Configuration<T>,
+) -> Result<Vec<Capability>> {
+    let mut capabilities = Vec::new();
+    for definition in DEFINITIONS {
+        if definition.transport != Transport::CoreDevice {
+            continue;
+        }
+        let mut capability = Capability::new(definition);
+        let setting = crate::coredevice::configuration::setting(definition.id)
+            .with_context(|| format!("{} is not in the configuration catalog", definition.id))?;
+        if setting.get_action.is_none() {
+            capability.note = Some("the device exposes no getter; readback verification is unavailable".to_owned());
+        } else {
+            match client.read(definition.id) {
+                Ok(value) => {
+                    capability.available_on_this_phone = true;
+                    capability.readable = true;
+                    capability.value = value;
+                }
+                Err(error) => {
+                    capability.note = Some(format!("the device rejected the read: {error}"));
+                }
+            }
+        }
+        capabilities.push(capability);
+    }
+    Ok(capabilities)
 }
 
 pub fn read<S: LockdownValues>(id: &str, source: &mut S) -> Result<serde_json::Value> {

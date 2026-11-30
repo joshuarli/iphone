@@ -144,7 +144,16 @@ fn device_battery(device_udid: Option<&str>, json: bool) -> Result<(), AppError>
 
 fn settings_list(device_udid: Option<&str>, json: bool) -> Result<(), AppError> {
     let mut device = ConnectedDevice::discover(device_udid).map_err(|e| AppError::new(3, e))?;
-    let capabilities = crate::settings::probe_all(device.lockdown()).map_err(|e| AppError::new(3, e))?;
+    let mut capabilities = crate::settings::probe_all(device.lockdown()).map_err(|e| AppError::new(3, e))?;
+    let core = crate::coredevice::CoreDevice::open(&mut device).map_err(|e| AppError::new(3, e))?;
+    match crate::coredevice::configuration::Configuration::open(&core) {
+        Ok(mut configuration) => capabilities.extend(
+            crate::settings::probe_coredevice(&mut configuration).map_err(|e| AppError::new(3, e))?,
+        ),
+        Err(error) => capabilities.extend(crate::settings::coredevice_unavailable(&format!(
+            "configuration service unavailable on this phone: {error:#}"
+        ))),
+    }
     if json {
         println!("{}", serde_json::to_string_pretty(&capabilities).map_err(|e| AppError::new(1, e))?);
     } else {
@@ -154,11 +163,19 @@ fn settings_list(device_udid: Option<&str>, json: bool) -> Result<(), AppError> 
 }
 
 fn settings_get(device_udid: Option<&str>, key: &str, json: bool) -> Result<(), AppError> {
-    if crate::settings::definition(key).is_none() {
+    let Some(definition) = crate::settings::definition(key) else {
         return Err(AppError::new(2, anyhow::anyhow!("unknown setting '{key}'")));
-    }
-    let mut device = ConnectedDevice::discover(device_udid).map_err(|e| AppError::new(3, e))?;
-    let value = crate::settings::read(key, device.lockdown()).map_err(|e| AppError::new(3, e))?;
+    };
+    let value = if definition.transport == crate::settings::Transport::CoreDevice {
+        let mut device = ConnectedDevice::discover(device_udid).map_err(|e| AppError::new(3, e))?;
+        let core = crate::coredevice::CoreDevice::open(&mut device).map_err(|e| AppError::new(3, e))?;
+        let mut configuration = crate::coredevice::configuration::Configuration::open(&core)
+            .map_err(|e| AppError::new(3, e))?;
+        configuration.read(key).map_err(|e| AppError::new(3, e))?
+    } else {
+        let mut device = ConnectedDevice::discover(device_udid).map_err(|e| AppError::new(3, e))?;
+        crate::settings::read(key, device.lockdown()).map_err(|e| AppError::new(3, e))?
+    };
     if json {
         println!("{}", value);
     } else {
@@ -177,7 +194,13 @@ fn settings_set(device_udid: Option<&str>, key: &str, value: &str, json: bool) -
     if !definition.write_evidence {
         return Err(AppError::new(2, anyhow::anyhow!("{} is read-only", key)));
     }
-    let outcome = {
+    let outcome = if definition.transport == crate::settings::Transport::CoreDevice {
+        let mut device = ConnectedDevice::discover(device_udid).map_err(|e| AppError::new(3, e))?;
+        let core = crate::coredevice::CoreDevice::open(&mut device).map_err(|e| AppError::new(3, e))?;
+        let mut configuration = crate::coredevice::configuration::Configuration::open(&core)
+            .map_err(|e| AppError::new(3, e))?;
+        configuration.write(key, value).map_err(|e| AppError::new(3, e))?
+    } else {
         let mut writer = ConnectedDevice::discover(device_udid).map_err(|e| AppError::new(3, e))?;
         let mut verifier = ConnectedDevice::discover(device_udid).map_err(|e| AppError::new(3, e))?;
         crate::settings::apply(key, value, writer.lockdown(), verifier.lockdown())
@@ -194,7 +217,11 @@ fn settings_set(device_udid: Option<&str>, key: &str, value: &str, json: bool) -
             println!("{}\t{note}", outcome.id);
         }
     }
-    if outcome.applied && !outcome.verified {
+    let unverified_without_getter = outcome
+        .note
+        .as_deref()
+        .is_some_and(|note| note.contains("no getter") || note.contains("readback verification is unavailable"));
+    if outcome.applied && !outcome.verified && !unverified_without_getter {
         return Err(AppError::new(5, anyhow::anyhow!("{} was written but readback differs", key)));
     }
     Ok(())

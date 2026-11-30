@@ -27,6 +27,13 @@ and opens a connection into that stack. RSD runs over the tunnel through the
 minimal HTTP/2 and RemoteXPC framing; the discovered service map is name to
 port. The tunnel is owned by the command and its worker is joined on drop.
 
+Configuration settings use `com.apple.coredevice.configuration` actions with
+one invocation identifier per call. Getters feed readback verification; the
+Increase Contrast and Liquid Glass actions have no getter in the reference and
+are reported as write-only/unverified. A phone that does not advertise the
+service (Developer Mode was off on the qualified device) yields unavailable
+capability records, not invented values.
+
 No Tokio, daemon, host TUN or accept-any-certificate verifier is used. The
 existing pinned Lockdown TLS configuration is preserved, and one host UUID is
 stable for the process so later connections in the same scope identify as the
