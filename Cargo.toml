@@ -10,6 +10,7 @@ repository = "https://github.com/joshuarli/iphone"
 [dependencies]
 aes = "=0.8.4"
 anyhow = "1"
+flate2 = { version = "=1.1.10", default-features = false, features = ["rust_backend"] }
 cbc = { version = "=0.1.2", features = ["alloc"] }
 hmac = "=0.12.1"
 jpeg-encoder = { version = "=0.7.1", default-features = false, features = ["std"] }

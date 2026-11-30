@@ -138,9 +138,20 @@ Commands:
           <NAME>  installed shortcut name (required)
         Options:
           --input <INPUT>  text input passed to the shortcut
-          --bundle <BUNDLE_ID>  bundle identifier of the Shortcuts app [default: com.apple.Shortcuts]
+          --bundle <BUNDLE_ID>  bundle identifier of the Shortcuts app [default: com.apple.shortcuts]
         Example: iphone shortcuts run ChargeLimit --input 80
     Example: iphone shortcuts run ChargeLimit --input 80
+  hid
+    Send touch input over CoreDevice with a display session.
+    Usage: iphone hid [OPTIONS] <COMMAND>
+      tap
+        Hold and release one touch; screen coordinates are 0-65535.
+        Usage: iphone hid tap [OPTIONS] <X> <Y>
+        Arguments:
+          <X>  horizontal position, 0-65535 (required)
+          <Y>  vertical position, 0-65535 (required)
+        Example: iphone hid tap 32768 32768
+    Example: iphone hid tap 32768 32768
   sync
     Sync a media kind with the selected phone.
     Usage: iphone sync [OPTIONS] <COMMAND>
@@ -195,6 +206,8 @@ Examples:
   iphone springboard icons --json
   iphone shortcuts run ChargeLimit --input 80
   iphone shortcuts run ChargeLimit --input 80
+  iphone hid tap 32768 32768
+  iphone hid tap 32768 32768
   iphone sync music ~/Music --dry-run
   iphone -d ABC123 sync music ~/Music --dry-run
   iphone -d ABC123 sync music ~/Music

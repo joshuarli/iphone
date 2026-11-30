@@ -1,5 +1,5 @@
 use super::{
-    AppAction, Cli, ClipboardAction, Command, CoreDeviceAction, DeviceAction, OrientationAction,
+    AppAction, Cli, ClipboardAction, Command, CoreDeviceAction, DeviceAction, HidAction, OrientationAction,
     SettingsAction, ShortcutsAction, SpringboardAction, SyncTarget, command, execute, help, parse, version,
 };
 use crate::cli::command::{BIN, CommandId, CommandSpec, OptionId, OptionSpec};
@@ -70,6 +70,8 @@ fn top_level_help_has_complete_reference_in_a_fixed_order() {
         "      icons\n",
         "  shortcuts\n",
         "      run\n",
+        "  hid\n",
+        "      tap\n",
         "  sync\n",
         "      music\n",
         "      photos\n",
@@ -304,6 +306,16 @@ fn coredevice_probe_parses_with_json() {
 }
 
 #[test]
+fn hid_tap_parses_coordinates() {
+    let Invocation::Run(Cli { command, .. }) = parse_args(&["hid", "tap", "32768", "100"]).unwrap()
+    else {
+        panic!("expected hid tap");
+    };
+    assert!(matches!(command, Command::Hid { action: HidAction::Tap { x, y } } if x == "32768" && y == "100"));
+    assert_eq!(code(&["hid", "tap", "not-a-number", "1"], false), ExitCode::from(2));
+}
+
+#[test]
 fn screenshot_accepts_non_utf8_paths() {
     use std::os::unix::ffi::OsStringExt;
     let bad = OsString::from_vec(vec![0xff, 0xfe]);
@@ -392,7 +404,7 @@ fn shortcuts_run_parses_name_input_and_bundle() {
         Command::Shortcuts { action: ShortcutsAction::Run { name, input, bundle } } => {
             assert_eq!(name, "ChargeLimit");
             assert_eq!(input, "80");
-            assert_eq!(bundle, "com.apple.Shortcuts");
+            assert_eq!(bundle, "com.apple.shortcuts");
         }
         _ => panic!("expected shortcuts run"),
     }
@@ -525,7 +537,7 @@ fn metadata_is_complete_and_collision_free() {
         CommandId::App, CommandId::AppList, CommandId::AppLaunch,
         CommandId::Orientation, CommandId::OrientationRotate,
         CommandId::Springboard, CommandId::SpringboardIcons,
-        CommandId::Shortcuts, CommandId::ShortcutsRun, CommandId::Sync,
+        CommandId::Shortcuts, CommandId::ShortcutsRun, CommandId::Hid, CommandId::HidTap, CommandId::Sync,
         CommandId::SyncMusic, CommandId::SyncPhotos, CommandId::SyncPhotosPull,
     ] {
         assert!(command_ids.contains(&id), "{id:?} is missing from the schema");

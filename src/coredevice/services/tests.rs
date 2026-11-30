@@ -51,7 +51,10 @@ fn screenshot_returns_the_image_data_and_checks_the_format() {
 fn clipboard_get_reads_text_from_the_snapshot() {
     let item = xpc::xdict(vec![(
         "data",
-        xpc::xdict(vec![("public.utf8-plain-text", X::Data(b"hello".to_vec()))]),
+        xpc::xdict(vec![(
+            "public.utf8-plain-text",
+            xpc::xdict(vec![("data", X::Data(b"hello".to_vec()))]),
+        )]),
     )]);
     let reply = xpc::xdict(vec![(
         "pasteboard",

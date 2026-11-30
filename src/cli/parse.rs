@@ -4,7 +4,7 @@ use crate::cli::command::{self, CommandId, CommandSpec, OptionId};
 use crate::cli::error::ParseError;
 use crate::cli::{
     AppAction, Cli, ClipboardAction, Command, CoreDeviceAction, DeviceAction, OrientationAction,
-    SettingsAction, ShortcutsAction, SpringboardAction, SyncTarget,
+    HidAction, SettingsAction, ShortcutsAction, SpringboardAction, SyncTarget,
 };
 use lexopt::{Arg, Parser};
 use std::collections::{BTreeMap, BTreeSet};
@@ -334,9 +334,18 @@ fn build_cli(root: &CommandSpec, state: &ParseState) -> Result<Cli, ParseError> 
             };
             let bundle = match state.values.get(&OptionId::Bundle) {
                 Some(values) => utf8(values.first().expect("bundle has one value"), "BUNDLE_ID", leaf, state)?,
-                None => "com.apple.Shortcuts".to_owned(),
+                None => "com.apple.shortcuts".to_owned(),
             };
             Command::Shortcuts { action: ShortcutsAction::Run { name, input, bundle } }
+        }
+        CommandId::Hid => unreachable!("hid requires a nested command"),
+        CommandId::HidTap => {
+            let mut positionals = state.positionals.iter();
+            let x = utf8(positionals.next().expect("x is required"), "X", leaf, state)?;
+            let y = utf8(positionals.next().expect("y is required"), "Y", leaf, state)?;
+            Command::Hid {
+                action: HidAction::Tap { x, y },
+            }
         }
         CommandId::Sync => unreachable!("sync requires a nested command"),
         CommandId::SyncMusic => {

@@ -27,4 +27,6 @@ That command prints nothing. Each dependency does one job: `rusqlite` uses the
 system SQLite, `plist` reads plists, `lofty` reads tags, `sha2`/`sha1`/`hmac`/
 `aes`/`cbc`/`ring`/`rustls` cover digests and the signer, `png`/`jpeg-encoder`
 convert artwork, `lexopt` parses the CLI, `unicode-normalization` gives
-collision keys, and `serde`/`anyhow`/`libc` cover state and signals.
+collision keys, `mio`/`smoltcp` carry the CoreDevice tunnel, `flate2` compresses
+media-stream offers, `uuid` supplies protocol identifiers, and
+`serde`/`anyhow`/`libc` cover state and signals.

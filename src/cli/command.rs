@@ -39,6 +39,8 @@ pub enum CommandId {
     SpringboardIcons,
     Shortcuts,
     ShortcutsRun,
+    Hid,
+    HidTap,
     Sync,
     SyncMusic,
     SyncPhotos,
@@ -118,6 +120,8 @@ const SPRINGBOARD_EXAMPLES: &[&str] = &["iphone springboard icons --json"];
 const SPRINGBOARD_ICONS_EXAMPLES: &[&str] = &["iphone springboard icons --json"];
 const SHORTCUTS_EXAMPLES: &[&str] = &["iphone shortcuts run ChargeLimit --input 80"];
 const SHORTCUTS_RUN_EXAMPLES: &[&str] = &["iphone shortcuts run ChargeLimit --input 80"];
+const HID_EXAMPLES: &[&str] = &["iphone hid tap 32768 32768"];
+const HID_TAP_EXAMPLES: &[&str] = &["iphone hid tap 32768 32768"];
 const SYNC_EXAMPLES: &[&str] = &["iphone sync music ~/Music --dry-run"];
 const MUSIC_EXAMPLES: &[&str] = &[
     "iphone -d ABC123 sync music ~/Music --dry-run",
@@ -174,6 +178,7 @@ pub fn root_spec() -> CommandSpec {
             orientation_spec(&inherited),
             springboard_spec(&inherited),
             shortcuts_spec(&inherited),
+            hid_spec(&inherited),
             sync_spec(&inherited),
         ],
         examples: ROOT_EXAMPLES,
@@ -630,7 +635,7 @@ fn shortcuts_spec(inherited: &[OptionSpec]) -> CommandSpec {
                         "bundle identifier of the Shortcuts app",
                         false,
                     ),
-                    "com.apple.Shortcuts",
+                    "com.apple.shortcuts",
                 ),
             ],
             vec![positional("NAME", true, "installed shortcut name")],
@@ -640,6 +645,34 @@ fn shortcuts_spec(inherited: &[OptionSpec]) -> CommandSpec {
             &nested,
         )],
         SHORTCUTS_EXAMPLES,
+        true,
+        inherited,
+    )
+}
+
+fn hid_spec(inherited: &[OptionSpec]) -> CommandSpec {
+    let nested = inherited_options(inherited);
+    child(
+        CommandId::Hid,
+        "hid",
+        "Send touch input over CoreDevice with a display session.",
+        Vec::new(),
+        Vec::new(),
+        vec![child(
+            CommandId::HidTap,
+            "tap",
+            "Hold and release one touch; screen coordinates are 0-65535.",
+            Vec::new(),
+            vec![
+                positional("X", true, "horizontal position, 0-65535"),
+                positional("Y", true, "vertical position, 0-65535"),
+            ],
+            Vec::new(),
+            HID_TAP_EXAMPLES,
+            false,
+            &nested,
+        )],
+        HID_EXAMPLES,
         true,
         inherited,
     )

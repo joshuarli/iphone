@@ -37,6 +37,12 @@ and opens a connection into that stack. RSD runs over the tunnel through the
 minimal HTTP/2 and RemoteXPC framing; the discovered service map is name to
 port. The tunnel is owned by the command and its worker is joined on drop.
 
+`hid tap` opens `com.apple.coredevice.displayservice`, starts audio and video
+media streams into UDP ports on the tunnel, then sends a 58-byte touch report
+through `com.apple.coredevice.hid.universalhidservice`. The session is a RAII
+owner: it stops the media streams on success, error and drop. Input is never
+reported as an acted-on effect; only the session and send are observable.
+
 `shortcuts run` percent-encodes the name and input into a
 `shortcuts://run-shortcut` URL and passes it as `options.payloadURL.relative`
 on the launch request. Completion has no independent result channel, so the
@@ -49,7 +55,8 @@ PULL and compared. SpringBoard icon state uses the paired Lockdown plist
 service and is read-only.
 
 Configuration settings use `com.apple.coredevice.configuration` actions with
-one invocation identifier per call. Getters feed readback verification; the
+one random UUID string per call for the device and invocation identifiers.
+CoreDevice replies arrive on the XPC reply stream, not the request stream. Getters feed readback verification; the
 Increase Contrast and Liquid Glass actions have no getter in the reference and
 are reported as write-only/unverified. A phone that does not advertise the
 service (Developer Mode was off on the qualified device) yields unavailable

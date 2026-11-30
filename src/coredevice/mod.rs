@@ -1,6 +1,7 @@
 //! Synchronous CoreDevice transport: CoreDeviceProxy, CDTunnel, RSD and XPC.
 
 pub mod configuration;
+pub mod hid;
 pub mod services;
 pub mod tunnel;
 pub mod xpc;
@@ -12,7 +13,7 @@ use anyhow::{Context, Result};
 
 use crate::device::{ConnectedDevice, stream::Stream};
 
-use self::tunnel::OwnTunnel;
+use self::tunnel::{OwnTunnel, Udp};
 use self::xpc::{Rsd, XpcConn};
 
 pub trait ProxySource {
@@ -57,11 +58,18 @@ impl CoreDevice {
         self.tunnel.connect_service(service)
     }
 
+    pub fn tunnel_address(&self) -> std::net::Ipv6Addr {
+        self.tunnel.tunnel.address
+    }
+
+    pub fn bind_udp(&self) -> Result<Udp> {
+        self.tunnel.bind_udp()
+    }
+
     pub fn xpc(&self, service: &str) -> Result<XpcConn<TcpStream>> {
-        let stream = self.connect_service(service)?;
-        let mut conn = XpcConn::connect(stream)?;
-        conn.send_device_handshake(self.host_uuid)?;
-        Ok(conn)
+        let mut stream = self.connect_service(service)?;
+        stream.set_read_timeout(Some(std::time::Duration::from_secs(60)))?;
+        XpcConn::open(stream)
     }
 
     pub fn invoke(&self, service: &str, request: xpc::X) -> Result<xpc::X> {

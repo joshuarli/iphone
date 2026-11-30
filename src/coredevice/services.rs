@@ -4,7 +4,7 @@ use anyhow::{Context, Result, bail, ensure};
 use std::net::TcpStream;
 
 use crate::coredevice::{CoreDevice, xpc};
-use crate::coredevice::xpc::{CLIENT_SERVER, X, XpcConn};
+use crate::coredevice::xpc::{HEARTBEAT_REQUEST, SERVER_CLIENT, X, XpcConn};
 use crate::coredevice::configuration::XpcTransport;
 
 #[cfg(test)]
@@ -32,8 +32,8 @@ impl CoreService<XpcConn<TcpStream>> {
 impl<T: XpcTransport> CoreService<T> {
     fn invoke(&mut self, feature: Option<&str>, action: Option<&str>, input: X) -> Result<X> {
         let request = xpc::coredevice_invoke_request(&self.device_id, feature, action, input, VERSION);
-        self.transport.send(request, 0)?;
-        let response = self.transport.recv_body(CLIENT_SERVER)?;
+        self.transport.send(request, HEARTBEAT_REQUEST)?;
+        let response = self.transport.recv_body(SERVER_CLIENT)?;
         self.output(response)
     }
 
@@ -48,8 +48,8 @@ impl<T: XpcTransport> CoreService<T> {
     }
 
     fn raw(&mut self, message: X) -> Result<X> {
-        self.transport.send(message, 0)?;
-        self.transport.recv_body(CLIENT_SERVER)
+        self.transport.send(message, HEARTBEAT_REQUEST)?;
+        self.transport.recv_body(SERVER_CLIENT)
     }
 
     pub fn screenshot(&mut self, format: &str) -> Result<Vec<u8>> {
@@ -84,7 +84,14 @@ impl<T: XpcTransport> CoreService<T> {
             });
             let Some(data) = data else { continue };
             for uti in TEXT_UTIS {
-                if let Some(X::Data(bytes)) = data.get(uti)
+                let bytes = data
+                    .get(uti)
+                    .and_then(|value| value.get("data"))
+                    .and_then(|value| match value {
+                        X::Data(bytes) => Some(bytes),
+                        _ => None,
+                    });
+                if let Some(bytes) = bytes
                     && let Ok(text) = std::str::from_utf8(bytes)
                 {
                     return Ok(Some(text.to_owned()));
@@ -107,15 +114,27 @@ impl<T: XpcTransport> CoreService<T> {
             ("items", X::Array(vec![item])),
             ("sourceMetadata", X::Null),
         ]))?;
-        ensure!(
-            reply.get("command").and_then(X::as_str) != Some("ERROR"),
-            "the device rejected the clipboard write"
-        );
+        if reply.get("command").and_then(X::as_str) != Some("SET_REPLY") {
+            bail!("clipboard write was not acknowledged: {}", xpc::to_json(&reply));
+        }
         Ok(())
     }
 
     pub fn app_list(&mut self) -> Result<X> {
-        self.invoke(Some("com.apple.coredevice.feature.listapps"), None, X::Dict(Default::default()))
+        self.invoke(
+            Some("com.apple.coredevice.feature.listapps"),
+            None,
+            xpc::xdict(vec![
+                ("includeAppClips", X::Bool(false)),
+                ("includeRemovableApps", X::Bool(false)),
+                ("includeHiddenApps", X::Bool(false)),
+                ("includeInternalApps", X::Bool(false)),
+                ("includeDefaultApps", X::Bool(true)),
+                ("includeAppGroupIdentifiers", X::Bool(false)),
+                ("includeContainerPaths", X::Bool(false)),
+                ("requireContainerAccess", X::Bool(false)),
+            ]),
+        )
     }
 
     pub fn app_launch(&mut self, bundle_id: &str) -> Result<X> {
@@ -127,6 +146,10 @@ impl<T: XpcTransport> CoreService<T> {
     }
 
     fn launch(&mut self, bundle_id: &str, url: Option<&str>) -> Result<X> {
+        let mut platform_options = Vec::new();
+        plist::Value::Dictionary(Default::default())
+            .to_writer_xml(&mut platform_options)
+            .context("encoding platform options")?;
         let mut options = vec![
             ("arguments", X::Array(vec![])),
             ("environmentVariables", X::Dict(Default::default())),
@@ -134,7 +157,8 @@ impl<T: XpcTransport> CoreService<T> {
             ("startStopped", X::Bool(false)),
             ("terminateExisting", X::Bool(false)),
             ("user", xpc::xdict(vec![("active", X::Bool(true))])),
-            ("standardIOIdentifiers", X::Dict(Default::default())),
+            ("platformSpecificOptions", X::Data(platform_options)),
+            ("workingDirectory", X::Null),
         ];
         if let Some(url) = url {
             options.push(("payloadURL", xpc::xdict(vec![("relative", url.into())])));
@@ -148,6 +172,7 @@ impl<T: XpcTransport> CoreService<T> {
                     xpc::xdict(vec![("bundleIdentifier", xpc::xdict(vec![("_0", bundle_id.into())]))]),
                 ),
                 ("options", X::Dict(options.into_iter().map(|(key, value)| (key.to_owned(), value)).collect())),
+                ("standardIOIdentifiers", X::Dict(Default::default())),
             ]),
         )?;
         output

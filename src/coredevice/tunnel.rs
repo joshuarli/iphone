@@ -10,8 +10,8 @@ use smoltcp::socket::{tcp, udp};
 use smoltcp::time::Instant as SInstant;
 use smoltcp::wire::{HardwareAddress, IpAddress, IpCidr, IpEndpoint, Ipv6Address};
 use std::collections::{BTreeMap, VecDeque};
-use std::io::{ErrorKind, Read, Write};
-use std::net::{Ipv6Addr, TcpStream};
+use std::io::{BufReader, ErrorKind, Read, Write};
+use std::net::{Ipv6Addr, SocketAddrV6, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread::JoinHandle;
@@ -322,9 +322,39 @@ pub fn open<S: ProxySource>(source: &mut S) -> Result<OwnTunnel> {
     }
 }
 
+pub struct Udp {
+    pub address: SocketAddrV6,
+    stream: BufReader<TcpStream>,
+}
+
+impl Udp {
+    pub fn recv(&mut self, buffer: &mut Vec<u8>) -> Result<()> {
+        let mut length = [0u8; 2];
+        self.stream.read_exact(&mut length)?;
+        buffer.resize(u16::from_be_bytes(length) as usize, 0);
+        Ok(self.stream.read_exact(buffer)?)
+    }
+
+    pub fn set_read_timeout(&self, timeout: Option<Duration>) -> Result<()> {
+        Ok(self.stream.get_ref().set_read_timeout(timeout)?)
+    }
+}
+
 impl OwnTunnel {
     fn connect(&self, port: u16) -> Result<TcpStream> {
         proxy_connect(self.tunnel.proxy_port, self.tunnel.address, port)
+    }
+
+    pub fn bind_udp(&self) -> Result<Udp> {
+        let mut stream = proxy_connect(self.tunnel.proxy_port, Ipv6Addr::UNSPECIFIED, 0)?;
+        let mut address = [0u8; 18];
+        stream.read_exact(&mut address)?;
+        let ip: [u8; 16] = address[..16].try_into().expect("sixteen bytes");
+        let port = u16::from_be_bytes([address[16], address[17]]);
+        Ok(Udp {
+            address: SocketAddrV6::new(ip.into(), port, 0, 0),
+            stream: BufReader::with_capacity(1 << 16, stream),
+        })
     }
 
     pub fn connect_service(&self, service: &str) -> Result<TcpStream> {

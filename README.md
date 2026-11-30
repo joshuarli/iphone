@@ -16,9 +16,12 @@ Local USB or Wi-Fi workflows for one paired iPhone:
 - `device reveal-developer-mode` asks AMFI to show the Developer Mode toggle in
   Settings. It does not enable Developer Mode or restart the phone.
 - `springboard icons` reads the home-screen layout; it never writes it.
-- `screenshot`, `clipboard`, `app` and `orientation` use CoreDevice services.
-  They fail with exit 3 when RSD does not advertise the service; the qualified
-  phone had Developer Mode off and advertised none of them.
+- `screenshot`, `clipboard`, `app launch` and `orientation` use CoreDevice
+  services; they need Developer Mode and a mounted developer image and fail with
+  exit 3 when RSD does not advertise the service. `app list` is not yet
+  available on iOS 27.2.1.
+- `hid tap X Y` opens a display-service media session, sends a bounded touch
+  report and tears the session down. It does not claim an on-screen effect.
 
 USB needs the phone unlocked and trusted. Wi-Fi needs Wi-Fi sync already enabled
 in Finder and the phone on the same network; this tool does not automate Finder.
@@ -28,14 +31,16 @@ connections, so `device`, `sync music` and `sync photos pull` may all fail with
 exit 3. Use a USB cable when a command must work. See
 [docs/testing.md](docs/testing.md#over-wi-fi).
 
-`shortcuts run` builds a `shortcuts://run-shortcut` URL and launches the
-Shortcuts app with a `payloadURL`. It reports the process token only: a launch
-acceptance is not evidence that the shortcut ran or changed a setting.
+`shortcuts run` builds a `shortcuts://run-shortcut` URL and launches
+`com.apple.shortcuts` with a `payloadURL`. It reports the process token only: a
+launch acceptance is not evidence that the shortcut ran or changed a setting.
 
 CoreDevice configuration settings appear in `settings list` with their
 capability state. On a phone that does not advertise the configuration service
 (for example with Developer Mode off), they are reported as implemented but
-not readable; no value is invented and no write is claimed.
+not readable; no value is invented and no write is claimed. With Developer Mode
+on and the developer image mounted, appearance and accessibility reads and
+bounded writes with readback are available.
 
 There is no iCloud, companion app, daemon, or photo push in this stage.
 
@@ -58,6 +63,7 @@ iphone coredevice probe --json
 iphone device battery --json
 iphone springboard icons --json
 iphone shortcuts run ChargeLimit --input 80
+iphone hid tap 32768 32768
 iphone -d <UDID> sync music "$HOME/Music" --dry-run
 iphone -d <UDID> sync music "$HOME/Music"
 iphone -d <UDID> sync music "$HOME/Music" --verify

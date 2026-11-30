@@ -12,6 +12,7 @@ const MAX_MESSAGE: u64 = 16 * 1024 * 1024;
 pub const ALWAYS_SET: u32 = 0x1;
 pub const DATA_FLAG: u32 = 0x100;
 pub const INIT_HANDSHAKE: u32 = 0x400000;
+pub const HEARTBEAT_REQUEST: u32 = 0x10000;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum X {
@@ -338,7 +339,7 @@ pub struct XpcConn<S: Read + Write> {
 }
 
 impl<S: Read + Write> XpcConn<S> {
-    pub fn connect(stream: S) -> Result<Self> {
+    pub fn open(stream: S) -> Result<Self> {
         let mut conn = Self {
             stream,
             buffers: [Vec::new(), Vec::new()],
@@ -363,6 +364,11 @@ impl<S: Read + Write> XpcConn<S> {
         );
         conn.queue(CLIENT_SERVER, &Message { flags: 0x201, body: None, id: 0 });
         conn.flush()?;
+        Ok(conn)
+    }
+
+    pub fn connect(stream: S) -> Result<Self> {
+        let mut conn = Self::open(stream)?;
         conn.recv(CLIENT_SERVER)?;
         conn.recv(SERVER_CLIENT)?;
         conn.recv(CLIENT_SERVER)?;
@@ -548,7 +554,7 @@ pub fn coredevice_request(device_id: &str, feature: &str, action: Option<&str>, 
 }
 
 pub fn coredevice_invoke_request(
-    device_id: &str,
+    _device_id: &str,
     feature: Option<&str>,
     action: Option<&str>,
     input: X,
@@ -570,9 +576,9 @@ pub fn coredevice_invoke_request(
                 ("stringValue", version.into()),
             ]),
         ),
-        ("CoreDevice.deviceIdentifier", device_id.into()),
+        ("CoreDevice.deviceIdentifier", uuid::Uuid::new_v4().to_string().to_uppercase().into()),
         ("CoreDevice.input", input),
-        ("CoreDevice.invocationIdentifier", uuid::Uuid::new_v4().to_string().into()),
+        ("CoreDevice.invocationIdentifier", uuid::Uuid::new_v4().to_string().to_uppercase().into()),
     ]);
     if let Some(feature) = feature {
         if let X::Dict(dictionary) = &mut request {

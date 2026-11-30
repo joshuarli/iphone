@@ -58,7 +58,8 @@ documentation, not copied from idevice.
 | Upstream path | Local path | Substantive adaptation |
 | --- | --- | --- |
 | `src/xpc.rs` | `src/coredevice/xpc.rs` | Kept the XPC object encoder/decoder, wrapper and HTTP/2 framing, RSD service map, shim-port fallback and the every-type wire corpus. Replaced the donor error type with `anyhow` and added a process-stable host UUID derived from the hostname. The donor's accept-any-certificate verifier was not used. |
-| `src/tunnel.rs` | `src/coredevice/tunnel.rs` | Kept the CDTunnel request/response, the smoltcp `QueueDevice`, the nonblocking TLS link, the loopback TCP/UDP proxy and the command-scoped worker thread with `Drop` teardown. Dropped the daemon mode, HTTP info server and global API address; a `ProxySource` supplies the paired Lockdown stream instead. |
+| `src/tunnel.rs` | `src/coredevice/tunnel.rs` | Kept the CDTunnel request/response, the smoltcp `QueueDevice`, the nonblocking TLS link, the loopback TCP/UDP proxy, UDP port binding and the command-scoped worker thread with `Drop` teardown. Dropped the daemon mode, HTTP info server and global API address; a `ProxySource` supplies the paired Lockdown stream instead. |
+| `src/screen.rs` | `src/coredevice/hid.rs` | Kept the media-stream offer encoding, protobuf helpers, touch report layout, touch delay and RAII stream teardown. Dropped the RTP/HEVC depacketizer, frame decoder and screen viewer; only the session needed to authorize HID input is adapted. |
 
 The RSD host-UUID rule and the action-envelope shape come from `jkcoxson/idevice`
 at `c8fff6d7fb2690eaeb591ce510754effa7b1e19b` (`idevice/src/services/rsd.rs`,

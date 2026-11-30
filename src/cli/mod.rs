@@ -33,6 +33,7 @@ pub enum Command {
     Orientation { action: OrientationAction },
     Springboard { action: SpringboardAction },
     Shortcuts { action: ShortcutsAction },
+    Hid { action: HidAction },
     Sync { target: SyncTarget },
 }
 
@@ -80,6 +81,11 @@ pub enum SpringboardAction {
 #[derive(Debug)]
 pub enum ShortcutsAction {
     Run { name: String, input: String, bundle: String },
+}
+
+#[derive(Debug)]
+pub enum HidAction {
+    Tap { x: String, y: String },
 }
 
 #[derive(Debug)]

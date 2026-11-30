@@ -89,6 +89,9 @@ pub fn run(cli: Cli) -> Result<(), AppError> {
                 shortcuts_run(device, &name, &input, &bundle)
             }
         },
+        Command::Hid { action } => match action {
+            crate::cli::HidAction::Tap { x, y } => hid_tap(device, &x, &y),
+        },
         Command::Sync { target } => match target {
             SyncTarget::Music { source, dry_run, verify, allow_empty } => {
                 sync(&source, device, dry_run, verify, allow_empty)
@@ -341,7 +344,17 @@ fn clipboard_set(device_udid: Option<&str>, text: &str) -> Result<(), AppError> 
     )
     .map_err(|e| AppError::new(3, e))?;
     service.clipboard_set(text).map_err(|e| AppError::new(3, e))?;
-    let observed = service.clipboard_get().map_err(|e| AppError::new(3, e))?;
+    let observed = {
+        let mut verifier_device = ConnectedDevice::discover(device_udid).map_err(|e| AppError::new(3, e))?;
+        let verifier_core = crate::coredevice::CoreDevice::open(&mut verifier_device)
+            .map_err(|e| AppError::new(3, e))?;
+        let mut verifier = crate::coredevice::services::CoreService::open(
+            &verifier_core,
+            crate::coredevice::services::PASTEBOARD_SERVICE,
+        )
+        .map_err(|e| AppError::new(3, e))?;
+        verifier.clipboard_get().map_err(|e| AppError::new(3, e))?
+    };
     if observed.as_deref() != Some(text) {
         return Err(AppError::new(5, anyhow::anyhow!("clipboard write was not confirmed by readback")));
     }
@@ -417,6 +430,29 @@ fn springboard_icons(device_udid: Option<&str>, json: bool) -> Result<(), AppErr
     } else {
         println!("{output}");
     }
+    Ok(())
+}
+
+fn hid_tap(device_udid: Option<&str>, x: &str, y: &str) -> Result<(), AppError> {
+    let parse = |label: &str, text: &str| -> Result<u16, AppError> {
+        text.parse::<u16>().map_err(|_| {
+            AppError::new(
+                2,
+                anyhow::anyhow!(
+                    "{}",
+                    crate::cli::usage_error(&["hid", "tap"], format!("{label} must be 0-65535, got {text:?}"))
+                ),
+            )
+        })
+    };
+    let x = parse("X", x)?;
+    let y = parse("Y", y)?;
+    let mut device = ConnectedDevice::discover(device_udid).map_err(|e| AppError::new(3, e))?;
+    let mut session = crate::coredevice::hid::DisplaySession::open(&mut device)
+        .map_err(|e| AppError::new(3, e))?;
+    session.tap(x, y).map_err(|e| AppError::new(3, e))?;
+    session.stop().map_err(|e| AppError::new(3, e))?;
+    println!("Tap sent at {x},{y} inside an active display session; no independent effect check is available.");
     Ok(())
 }
 

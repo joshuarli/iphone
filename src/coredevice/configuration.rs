@@ -4,7 +4,7 @@ use anyhow::{Context, Result, bail, ensure};
 use std::net::TcpStream;
 
 use crate::coredevice::{CoreDevice, xpc};
-use crate::coredevice::xpc::{CLIENT_SERVER, X, XpcConn};
+use crate::coredevice::xpc::{HEARTBEAT_REQUEST, SERVER_CLIENT, X, XpcConn};
 use crate::settings::WriteOutcome;
 
 #[cfg(test)]
@@ -66,14 +66,14 @@ impl Configuration<XpcConn<TcpStream>> {
 impl<T: XpcTransport> Configuration<T> {
     fn invoke(&mut self, action: &str, input: X) -> Result<X> {
         let request = xpc::coredevice_action_request(&self.device_id, action, input, VERSION);
-        self.transport.send(request, 0)?;
-        let response = self.transport.recv_body(CLIENT_SERVER)?;
+        self.transport.send(request, HEARTBEAT_REQUEST)?;
+        let response = self.transport.recv_body(SERVER_CLIENT)?;
         if let Some(output) = response.get("CoreDevice.output") {
             return Ok(output.clone());
         }
         match response.get("CoreDevice.error") {
             Some(error) => bail!("configuration action {action} failed: {}", xpc::to_json(error)),
-            None => bail!("configuration action {action} returned no output"),
+            None => bail!("configuration action {action} returned no output: {}", xpc::to_json(&response)),
         }
     }
 
