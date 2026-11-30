@@ -4,12 +4,12 @@ This is the single plan for this repository: all current and future work, and th
 
 ## Status
 
-- State: `winding down`. Campaign: **USB device control**. Slice in progress: none.
-- Last accepted revision: `7625755`. Integration branch green: `cargo test` 147 passed, 0 failed; `cargo tree | rg 'tokio|symphonia|ffmpeg'` empty.
-- Accepted slices: CTL-1, CTL-T, CTL-2, CTL-3, CTL-4, CTL-5, CTL-6.
+- State: `handoff`. Campaign: **Photos metadata**. Slice in progress: **PM-2** (apply metadata to the Mac Photos library), blocked on AFC access.
+- Last accepted revision: `4bd0a48`. Integration branch green: `cargo test` 162 passed, 0 failed; `cargo build --release` succeeds; `cargo tree | rg 'tokio|symphonia|ffmpeg'` empty. Standards gate applied and its four must-fixes folded into `4bd0a48`.
+- Accepted slices: CTL-1, CTL-T, CTL-2, CTL-3, CTL-4, CTL-5, CTL-6; WI-FI-1 (paired Wi-Fi transport); PM-1 (favorites/album sidecar).
 - Parked: **CTL-7** (HID) — the HID and display-service media services are not advertised on the qualified phone (Developer Mode off, iOS 27.2.1). Retry condition: `iphone settings get developer-mode` reports true and `iphone coredevice probe --json` lists the HID services; then prove the display-session lifecycle before sending input.
-- Hardware qualified here: paired iPhone `00008120-00182C5002FB601E` ("Josh's iPhone"), iOS 27.2.1, over USB. `device list`, `settings get`, bounded `settings set` with restore, `device battery`, `coredevice probe` and `springboard icons` passed on it.
-- Next slice: none locally; the remaining proof is in **Needs environment**. Resume prompt: "resume the roadmap".
+- Hardware qualified here: paired iPhone `00008120-00182C5002FB601E` ("Josh's iPhone"), iOS 27.2.1, over USB for CTL; paired iPhone `00008101-000D501E22D8001E` ("thanks tim for the nice phone (2)"), iOS 27.2, over Wi-Fi for WI-FI-1. On the latter, `device list`, `device`, a 1665-resource dry run and a four-file live pull (4,158,344 bytes) with clean SIGINT passed before the sync session ended.
+- Next slice: **PM-2**. Blocker: usbmuxd lists zero devices and AFC closes its socket immediately; lockdown on direct TCP still answers the device name. Unlocking alone did not restore AFC. Resume prompt: "resume the roadmap".
 
 ## Charter
 
@@ -25,7 +25,7 @@ This is the single plan for this repository: all current and future work, and th
 
 ## Sequence
 
-No ready items remain locally. CTL-7 is parked on **Status** with its retry condition; it re-enters Sequence when that condition holds. Every accepted slice ended on its acceptance command and the narrowest affected suite on the integrated tree. CTL-T was disjoint from CTL-1 and CTL-2 and ran alongside them; all other slices shared the CLI schema and ran serially.
+PM-1 is accepted; PM-2 is next and blocked on hardware (see **Photos metadata → Blocked**). CTL-7 is parked on **Status** with its retry condition; it re-enters Sequence when that condition holds. CTL-T was disjoint from CTL-1 and CTL-2 and ran alongside them; all other slices shared the CLI schema and ran serially.
 
 ## USB device control
 
@@ -85,6 +85,44 @@ No ready items remain locally. CTL-7 is parked on **Status** with its retry cond
 - Protocol donors checked at the exact revisions: `idevice` `c8fff6d7fb2690eaeb591ce510754effa7b1e19b` (`services/lockdown.rs`, `services/diagnostics_relay.rs`, `services/core_device/{mod,configuration_service,screencaptureservices,pasteboard_service,app_service,orientation_service,hid}.rs`, `services/rsd.rs`, `tools/src/{coredevice_configuration,hid}.rs`); `rxctools` `fc2dd0bdfbf82b987ee305720335d03efaf4c946` (`src/{tunnel,xpc,lockdown,xctest}.rs`).
 - Keys and value types only: `pymobiledevice3` `a7821be5833160bf33e4035f172f841bd41c5343` (`lockdown_service_provider.py`, `cli/lockdown.py`).
 - Repo contracts: `AGENTS.md`, `docs/architecture.md`, `docs/cli.md`, `docs/testing.md`, `UPSTREAM.md`.
+
+## Photos metadata
+
+**Goal:** carry iPhone favorites and user albums into the Mac Photos library, without iCloud, a companion app, or a third-party licence.
+
+**State:** PM-1 accepted; PM-2 not started. The owner asked for the metadata to be applied to the Mac Photos library and authorized a local backup; investigation showed AFC can read `/PhotoData/Photos.sqlite` directly, so no backup is required.
+
+### Decisions
+
+- **Owner, 2026-11-29:** the destination is the Mac Photos library, not just a sidecar. A local backup was authorized as a means to that end but is unnecessary while AFC access works.
+- **Prescribed:** AFC is the metadata source. Read-only copies of `Photos.sqlite` and its `-wal`/`-shm` side files go into private host scratch; nothing is written back to the phone. The destination archive is authoritative for media; the sidecar is added metadata, never a source for pull planning.
+- **Prescribed:** the sidecar is `<archive>/photos-metadata.json`, version 1, keyed by DCIM-relative path. Join-table and ZASSET columns are resolved by name because their numeric prefixes vary by iOS build; only `ZGENERICALBUM.ZKIND = 2` rows count as user albums. Trashed assets are excluded; hidden assets are kept.
+- **Prescribed:** the sidecar is published atomically through the existing temporary-file helper, and its phase is covered by the existing SIGINT/SIGTERM guard. A dry run reports counts and writes nothing.
+- **Open decision for PM-2:** whether to import exported files that are not already in the Mac Photos library, or only update items already present. The Mac library has 1694 assets with UUID-style filenames, so filename matching will not work; content-hash matching against library originals is the proposed join for existing items. Importing is a larger mutation and has not been authorized explicitly.
+
+### PM-1 acceptance
+
+- `iphone sync photos pull <DEST> --metadata` writes a versioned sidecar; `--dry-run` prints counts and writes no file.
+- Offline tests cover favorites, trashed exclusion, user-album filtering, DCIM path normalization, join tables with mismatched column numbers, and the sidecar version. `cargo test` 162 passed. Standards gate findings were fixed before the commit.
+- Not verified on hardware: the real iOS 27.2 database schema and a real sidecar. There was no AFC session when the slice closed.
+
+### PM-2 acceptance
+
+- Read the sidecar and apply favorites and albums to the Mac Photos library through its scripting dictionary (`favorite` is writable, albums can be created, and media items can be added to an album).
+- A dry run prints the exact plan and changes nothing. A live run reports matched, imported, favorited, and album-added counts.
+- Prove that a favorite and an album membership set by the tool are observable in Photos afterwards. Do not claim success from a sent Apple Event alone.
+
+### Blocked
+
+- AFC access to `00008101-000D501E22D8001E` is gone: usbmuxd lists zero devices, the Bonjour advertisement persists, lockdown on direct TCP returns the correct `DeviceName`, but `StartService com.apple.afc` returns a port whose socket closes as soon as AFC framing is sent. This was reproduced through the repo's own Rust stack. Unlocking the phone did not restore it; Finder's Wi-Fi sync session appears to have ended.
+- Retry condition: connect the phone over USB (preferred) or re-trigger Wi-Fi sync in Finder while the phone is unlocked, then confirm `iphone device list` shows the phone and `iphone device` reports it. Bonjour fallback is not a fix — discovery is not the missing piece.
+- After that, run a `--metadata` dry run, compare the parsed counts with the phone, then a live pull into a scratch archive and inspect the sidecar before starting PM-2.
+
+### Reference
+
+- AFC exposes `/PhotoData/Photos.sqlite` alongside `/DCIM`; this is used by `iOS-Photo-Exporter` and `DCIMDock` on real devices and does not require a backup or jailbreak.
+- `osxphotos sync --import Photos.sqlite --set favorite,albums` documents the same metadata schema from an iMazing-copied database; iMazing and osxphotos are not installed here and were not added as dependencies.
+- macOS Photos scripting dictionary (`sdef /System/Applications/Photos.app`) exposes `import`, `make new album`, `add`, and a writable `favorite` property on media items.
 
 ## Later
 
