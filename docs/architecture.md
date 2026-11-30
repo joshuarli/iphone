@@ -17,6 +17,21 @@ until a paired session is active, so that session starts before identity is
 read. Both transports share the same lockdown, AFC and ATC protocols, pair
 record and TLS verifier.
 
+## CoreDevice transport
+
+`coredevice probe` starts `com.apple.internal.devicecompute.CoreDeviceProxy`
+over the paired Lockdown session and performs the CDTunnel handshake. The
+device's IPv6 packets run through a `smoltcp` stack in a worker thread; a
+loopback TCP listener accepts a 16-byte address and little-endian port header
+and opens a connection into that stack. RSD runs over the tunnel through the
+minimal HTTP/2 and RemoteXPC framing; the discovered service map is name to
+port. The tunnel is owned by the command and its worker is joined on drop.
+
+No Tokio, daemon, host TUN or accept-any-certificate verifier is used. The
+existing pinned Lockdown TLS configuration is preserved, and one host UUID is
+stable for the process so later connections in the same scope identify as the
+same peer.
+
 ## Observation
 
 The catalogue is a bounded, private copy of `MediaLibrary.sqlitedb` with its

@@ -21,6 +21,8 @@ pub enum CommandId {
     SettingsList,
     SettingsGet,
     SettingsSet,
+    CoreDevice,
+    CoreDeviceProbe,
     Sync,
     SyncMusic,
     SyncPhotos,
@@ -78,6 +80,8 @@ const SETTINGS_EXAMPLES: &[&str] = &["iphone settings list --json"];
 const SETTINGS_LIST_EXAMPLES: &[&str] = &["iphone settings list --json"];
 const SETTINGS_GET_EXAMPLES: &[&str] = &["iphone settings get device-name"];
 const SETTINGS_SET_EXAMPLES: &[&str] = &["iphone settings set device-name Joshua-iPhone"];
+const COREDEVICE_EXAMPLES: &[&str] = &["iphone coredevice probe --json"];
+const COREDEVICE_PROBE_EXAMPLES: &[&str] = &["iphone coredevice probe --json"];
 const SYNC_EXAMPLES: &[&str] = &["iphone sync music ~/Music --dry-run"];
 const MUSIC_EXAMPLES: &[&str] = &[
     "iphone -d ABC123 sync music ~/Music --dry-run",
@@ -124,7 +128,12 @@ pub fn root_spec() -> CommandSpec {
         about: ABOUT,
         options: globals,
         positionals: Vec::new(),
-        subcommands: vec![device_spec(&inherited), settings_spec(&inherited), sync_spec(&inherited)],
+        subcommands: vec![
+            device_spec(&inherited),
+            settings_spec(&inherited),
+            coredevice_spec(&inherited),
+            sync_spec(&inherited),
+        ],
         examples: ROOT_EXAMPLES,
         subcommand_required: true,
     }
@@ -318,6 +327,37 @@ fn settings_spec(inherited: &[OptionSpec]) -> CommandSpec {
             ),
         ],
         SETTINGS_EXAMPLES,
+        true,
+        inherited,
+    )
+}
+
+fn coredevice_spec(inherited: &[OptionSpec]) -> CommandSpec {
+    let nested = inherited_options(inherited);
+    child(
+        CommandId::CoreDevice,
+        "coredevice",
+        "Inspect the USB CoreDevice tunnel and its discovered services.",
+        Vec::new(),
+        Vec::new(),
+        vec![child(
+            CommandId::CoreDeviceProbe,
+            "probe",
+            "Open a scoped tunnel and report the RSD service map.",
+            vec![flag(
+                OptionId::Json,
+                None,
+                "json",
+                "print the probe result as JSON",
+                false,
+            )],
+            Vec::new(),
+            Vec::new(),
+            COREDEVICE_PROBE_EXAMPLES,
+            false,
+            &nested,
+        )],
+        COREDEVICE_EXAMPLES,
         true,
         inherited,
     )

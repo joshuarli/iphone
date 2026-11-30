@@ -1,4 +1,4 @@
-use super::{Cli, Command, DeviceAction, SettingsAction, SyncTarget, command, execute, help, parse, version};
+use super::{Cli, Command, CoreDeviceAction, DeviceAction, SettingsAction, SyncTarget, command, execute, help, parse, version};
 use crate::cli::command::{BIN, CommandId, CommandSpec, OptionId, OptionSpec};
 use crate::cli::error::ParseError;
 use crate::cli::parse::Invocation;
@@ -50,6 +50,8 @@ fn top_level_help_has_complete_reference_in_a_fixed_order() {
         "      list\n",
         "      get\n",
         "      set\n",
+        "  coredevice\n",
+        "      probe\n",
         "  sync\n",
         "      music\n",
         "      photos\n",
@@ -244,6 +246,19 @@ fn settings_set_parses_key_and_value() {
 }
 
 #[test]
+fn coredevice_probe_parses_with_json() {
+    let Invocation::Run(Cli { command, .. }) =
+        parse_args(&["coredevice", "probe", "--json"]).unwrap()
+    else {
+        panic!("expected coredevice probe");
+    };
+    assert!(matches!(
+        command,
+        Command::CoreDevice { action: CoreDeviceAction::Probe { json: true } }
+    ));
+}
+
+#[test]
 fn equals_forms_short_clusters_and_double_dash_work() {
     let Invocation::Run(Cli { device, .. }) =
         parse_args(&["--device=ABC123", "sync", "music", "/Music"]).expect("equals form parses")
@@ -363,7 +378,8 @@ fn metadata_is_complete_and_collision_free() {
     }
     for id in [
         CommandId::Root, CommandId::Device, CommandId::DeviceList, CommandId::Settings,
-        CommandId::SettingsList, CommandId::SettingsGet, CommandId::SettingsSet, CommandId::Sync,
+        CommandId::SettingsList, CommandId::SettingsGet, CommandId::SettingsSet,
+        CommandId::CoreDevice, CommandId::CoreDeviceProbe, CommandId::Sync,
         CommandId::SyncMusic, CommandId::SyncPhotos, CommandId::SyncPhotosPull,
     ] {
         assert!(command_ids.contains(&id), "{id:?} is missing from the schema");

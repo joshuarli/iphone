@@ -114,6 +114,10 @@ impl ConnectedDevice {
         self.open_service("com.apple.atc", timeout)
     }
 
+    pub fn core_device_proxy_stream(&mut self) -> Result<Stream> {
+        self.open_service("com.apple.internal.devicecompute.CoreDeviceProxy", Duration::from_secs(30))
+    }
+
     pub fn host_id(&self) -> &str {
         &self.record.host_id
     }

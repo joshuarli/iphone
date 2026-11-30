@@ -9,6 +9,8 @@ Local USB or Wi-Fi workflows for one paired iPhone:
 - `settings list`, `settings get` and `settings set` report declared settings
   and what the attached phone actually reports: a missing getter is not a
   value, and a write is verified by reading it back in a fresh Lockdown session.
+- `coredevice probe` opens a command-scoped USB tunnel and lists the services
+  the phone advertises through RSD.
 
 USB needs the phone unlocked and trusted. Wi-Fi needs Wi-Fi sync already enabled
 in Finder and the phone on the same network; this tool does not automate Finder.
@@ -28,6 +30,7 @@ iphone device list
 iphone settings list --json
 iphone -d <UDID> settings get device-name
 iphone -d <UDID> settings set device-name Joshua-iPhone
+iphone coredevice probe --json
 iphone -d <UDID> sync music "$HOME/Music" --dry-run
 iphone -d <UDID> sync music "$HOME/Music"
 iphone -d <UDID> sync music "$HOME/Music" --verify

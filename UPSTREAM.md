@@ -1,8 +1,9 @@
 # Upstream sources and adaptations
 
-This project contains adapted code from two MIT-licensed projects. Their full
-license notices are preserved verbatim in `THIRD_PARTY_LICENSES-rustunes.txt`
-and `THIRD_PARTY_LICENSES-idevice.txt`. The signing test fixture and the audio
+This project contains adapted code from three MIT-licensed projects. Their
+full license notices are preserved verbatim in
+`THIRD_PARTY_LICENSES-rustunes.txt`, `THIRD_PARTY_LICENSES-idevice.txt` and
+`THIRD_PARTY_LICENSES-rxctools.txt`. The signing test fixture and the audio
 fixtures are licensed as described in `tests/fixtures/AUDIO_FIXTURES.md`.
 
 ## fbiba/rustunes
@@ -46,6 +47,23 @@ reimplementation of one observed profile built from standard crypto crates.
 `com.apple.itunes.lock_sync` and `com.apple.atc` are not present in idevice;
 the narrow sync lock and the ATC service were added from rustunes' transport
 documentation, not copied from idevice.
+
+## software-mansion-labs/rxctools
+
+- Revision: `fc2dd0bdfbf82b987ee305720335d03efaf4c946`
+- License: MIT, Copyright (c) 2026 Krzysztof Magiera. Full notice in
+  `THIRD_PARTY_LICENSES-rxctools.txt`.
+- Source paths and what was adapted:
+
+| Upstream path | Local path | Substantive adaptation |
+| --- | --- | --- |
+| `src/xpc.rs` | `src/coredevice/xpc.rs` | Kept the XPC object encoder/decoder, wrapper and HTTP/2 framing, RSD service map, shim-port fallback and the every-type wire corpus. Replaced the donor error type with `anyhow` and added a process-stable host UUID derived from the hostname. The donor's accept-any-certificate verifier was not used. |
+| `src/tunnel.rs` | `src/coredevice/tunnel.rs` | Kept the CDTunnel request/response, the smoltcp `QueueDevice`, the nonblocking TLS link, the loopback TCP/UDP proxy and the command-scoped worker thread with `Drop` teardown. Dropped the daemon mode, HTTP info server and global API address; a `ProxySource` supplies the paired Lockdown stream instead. |
+
+The RSD host-UUID rule and the action-envelope shape come from `jkcoxson/idevice`
+at `c8fff6d7fb2690eaeb591ce510754effa7b1e19b` (`idevice/src/services/rsd.rs`,
+`idevice/src/services/core_device/mod.rs`), which is also MIT-licensed and
+already credited above. Wire tests use the donor's recorded corpus.
 
 ## icloud-photos-downloader (design reference only)
 

@@ -8,7 +8,7 @@ use std::{
 use anyhow::{Context, Result, ensure};
 
 use crate::{
-    cli::{Cli, Command, DeviceAction, SettingsAction, SyncTarget},
+    cli::{Cli, Command, CoreDeviceAction, DeviceAction, SettingsAction, SyncTarget},
     atc::{
         self,
         metadata::{self, CatalogIdentity},
@@ -63,6 +63,9 @@ pub fn run(cli: Cli) -> Result<(), AppError> {
             SettingsAction::List { json } => settings_list(device, json),
             SettingsAction::Get { key, json } => settings_get(device, &key, json),
             SettingsAction::Set { key, value, json } => settings_set(device, &key, &value, json),
+        },
+        Command::CoreDevice { action } => match action {
+            CoreDeviceAction::Probe { json } => coredevice_probe(device, json),
         },
         Command::Sync { target } => match target {
             SyncTarget::Music { source, dry_run, verify, allow_empty } => {
@@ -171,6 +174,36 @@ fn settings_set(device_udid: Option<&str>, key: &str, value: &str, json: bool) -
     }
     if outcome.applied && !outcome.verified {
         return Err(AppError::new(5, anyhow::anyhow!("{} was written but readback differs", key)));
+    }
+    Ok(())
+}
+
+fn coredevice_probe(device_udid: Option<&str>, json: bool) -> Result<(), AppError> {
+    let mut device = ConnectedDevice::discover(device_udid).map_err(|e| AppError::new(3, e))?;
+    let core = crate::coredevice::CoreDevice::open(&mut device).map_err(|e| AppError::new(3, e))?;
+    #[derive(serde::Serialize)]
+    struct Report<'a> {
+        udid: &'a str,
+        host_uuid: String,
+        rsd_uuid: Option<&'a str>,
+        services: &'a std::collections::BTreeMap<String, u16>,
+    }
+    let report = Report {
+        udid: core.rsd().udid.as_str(),
+        host_uuid: core.host_uuid().to_string(),
+        rsd_uuid: core.rsd().uuid.as_deref(),
+        services: core.services(),
+    };
+    if json {
+        println!("{}", serde_json::to_string_pretty(&report).map_err(|e| AppError::new(1, e))?);
+    } else {
+        println!("Device {}", report.udid);
+        println!("\tHost UUID: {}", report.host_uuid);
+        println!("\tRSD UUID: {}", report.rsd_uuid.unwrap_or("unknown"));
+        println!("\tServices: {}", report.services.len());
+        for (name, port) in report.services {
+            println!("\t{name}\t{port}");
+        }
     }
     Ok(())
 }

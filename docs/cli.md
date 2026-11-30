@@ -50,6 +50,16 @@ Commands:
           --json  print the write outcome as JSON
         Example: iphone settings set device-name Joshua-iPhone
     Example: iphone settings list --json
+  coredevice
+    Inspect the USB CoreDevice tunnel and its discovered services.
+    Usage: iphone coredevice [OPTIONS] <COMMAND>
+      probe
+        Open a scoped tunnel and report the RSD service map.
+        Usage: iphone coredevice probe [OPTIONS]
+        Options:
+          --json  print the probe result as JSON
+        Example: iphone coredevice probe --json
+    Example: iphone coredevice probe --json
   sync
     Sync a media kind with the selected phone.
     Usage: iphone sync [OPTIONS] <COMMAND>
@@ -86,6 +96,8 @@ Examples:
   iphone settings list --json
   iphone settings get device-name
   iphone settings set device-name Joshua-iPhone
+  iphone coredevice probe --json
+  iphone coredevice probe --json
   iphone sync music ~/Music --dry-run
   iphone -d ABC123 sync music ~/Music --dry-run
   iphone -d ABC123 sync music ~/Music

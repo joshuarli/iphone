@@ -26,6 +26,7 @@ pub struct Cli {
 pub enum Command {
     Device { action: Option<DeviceAction> },
     Settings { action: SettingsAction },
+    CoreDevice { action: CoreDeviceAction },
     Sync { target: SyncTarget },
 }
 
@@ -39,6 +40,11 @@ pub enum SettingsAction {
     List { json: bool },
     Get { key: String, json: bool },
     Set { key: String, value: String, json: bool },
+}
+
+#[derive(Debug)]
+pub enum CoreDeviceAction {
+    Probe { json: bool },
 }
 
 #[derive(Debug)]

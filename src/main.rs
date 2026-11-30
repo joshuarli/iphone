@@ -1,6 +1,7 @@
 mod atc;
 mod catalogue;
 mod cli;
+mod coredevice;
 mod device;
 mod engine;
 mod photos;
