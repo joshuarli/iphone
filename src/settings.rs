@@ -94,7 +94,7 @@ fn transport_name(transport: Transport) -> &'static str {
     }
 }
 
-fn value_to_json(value: &Value) -> serde_json::Value {
+pub fn value_to_json(value: &Value) -> serde_json::Value {
     match value {
         Value::Boolean(value) => serde_json::Value::Bool(*value),
         Value::Integer(value) => serde_json::json!((*value).as_signed()),

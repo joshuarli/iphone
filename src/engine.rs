@@ -58,6 +58,7 @@ pub fn run(cli: Cli) -> Result<(), AppError> {
         Command::Device { action } => match action {
             None => device_status(device).map_err(|e| AppError::new(3, e)),
             Some(DeviceAction::List) => devices().map_err(|e| AppError::new(3, e)),
+            Some(DeviceAction::Battery { json }) => device_battery(device, json),
         },
         Command::Settings { action } => match action {
             SettingsAction::List { json } => settings_list(device, json),
@@ -117,6 +118,27 @@ fn device_status(device_udid: Option<&str>) -> Result<()> {
         Transport::Usb => "USB",
         Transport::Network(_) => "Wi-Fi",
     });
+    Ok(())
+}
+
+fn device_battery(device_udid: Option<&str>, json: bool) -> Result<(), AppError> {
+    let mut device = ConnectedDevice::discover(device_udid).map_err(|e| AppError::new(3, e))?;
+    let value = {
+        let stream = device.diagnostics_stream().map_err(|e| AppError::new(3, e))?;
+        let mut client = crate::device::diagnostics::Diagnostics::new(stream);
+        client.gas_gauge().map_err(|e| AppError::new(3, e))?
+    };
+    match value {
+        Some(value) => {
+            let output = crate::settings::value_to_json(&value);
+            if json {
+                println!("{}", serde_json::to_string_pretty(&output).map_err(|e| AppError::new(1, e))?);
+            } else {
+                println!("{output}");
+            }
+        }
+        None => println!("The phone did not report gas-gauge data."),
+    }
     Ok(())
 }
 

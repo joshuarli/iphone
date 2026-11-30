@@ -33,6 +33,7 @@ pub enum Command {
 #[derive(Debug)]
 pub enum DeviceAction {
     List,
+    Battery { json: bool },
 }
 
 #[derive(Debug)]

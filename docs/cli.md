@@ -22,6 +22,12 @@ Commands:
         List attached devices, names, iOS versions and pairing state.
         Usage: iphone device list [OPTIONS]
         Example: iphone device list
+      battery
+        Report the device's gas-gauge data as the phone reports it.
+        Usage: iphone device battery [OPTIONS]
+        Options:
+          --json  print the gas-gauge dictionary as JSON
+        Example: iphone device battery --json
     Example: iphone device
   settings
     Inspect settings and their observed capabilities on the selected phone.
@@ -92,6 +98,7 @@ Examples:
   iphone -d ABC123 sync music ~/Music --dry-run
   iphone device
   iphone device list
+  iphone device battery --json
   iphone settings list --json
   iphone settings list --json
   iphone settings get device-name

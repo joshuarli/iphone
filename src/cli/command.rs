@@ -17,6 +17,7 @@ pub enum CommandId {
     Root,
     Device,
     DeviceList,
+    DeviceBattery,
     Settings,
     SettingsList,
     SettingsGet,
@@ -76,6 +77,7 @@ pub struct CommandSpec {
 const ROOT_EXAMPLES: &[&str] = &["iphone -d ABC123 sync music ~/Music --dry-run"];
 const DEVICE_EXAMPLES: &[&str] = &["iphone device"];
 const DEVICE_LIST_EXAMPLES: &[&str] = &["iphone device list"];
+const DEVICE_BATTERY_EXAMPLES: &[&str] = &["iphone device battery --json"];
 const SETTINGS_EXAMPLES: &[&str] = &["iphone settings list --json"];
 const SETTINGS_LIST_EXAMPLES: &[&str] = &["iphone settings list --json"];
 const SETTINGS_GET_EXAMPLES: &[&str] = &["iphone settings get device-name"];
@@ -245,17 +247,36 @@ fn device_spec(inherited: &[OptionSpec]) -> CommandSpec {
         "Show the active iPhone, or list attached phones.",
         Vec::new(),
         Vec::new(),
-        vec![child(
-            CommandId::DeviceList,
-            "list",
-            "List attached devices, names, iOS versions and pairing state.",
-            Vec::new(),
-            Vec::new(),
-            Vec::new(),
-            DEVICE_LIST_EXAMPLES,
-            false,
-            &nested,
-        )],
+        vec![
+            child(
+                CommandId::DeviceList,
+                "list",
+                "List attached devices, names, iOS versions and pairing state.",
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                DEVICE_LIST_EXAMPLES,
+                false,
+                &nested,
+            ),
+            child(
+                CommandId::DeviceBattery,
+                "battery",
+                "Report the device's gas-gauge data as the phone reports it.",
+                vec![flag(
+                    OptionId::Json,
+                    None,
+                    "json",
+                    "print the gas-gauge dictionary as JSON",
+                    false,
+                )],
+                Vec::new(),
+                Vec::new(),
+                DEVICE_BATTERY_EXAMPLES,
+                false,
+                &nested,
+            ),
+        ],
         DEVICE_EXAMPLES,
         false,
         inherited,

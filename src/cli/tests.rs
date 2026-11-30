@@ -46,6 +46,7 @@ fn top_level_help_has_complete_reference_in_a_fixed_order() {
     let blocks = [
         "  device\n",
         "      list\n",
+        "      battery\n",
         "  settings\n",
         "      list\n",
         "      get\n",
@@ -200,6 +201,19 @@ fn nested_photos_pull_parses_with_its_own_flags() {
         }
         _ => panic!("expected photos pull"),
     }
+}
+
+#[test]
+fn device_battery_parses_with_json() {
+    let Invocation::Run(Cli { command, .. }) =
+        parse_args(&["device", "battery", "--json"]).unwrap()
+    else {
+        panic!("expected device battery");
+    };
+    assert!(matches!(
+        command,
+        Command::Device { action: Some(DeviceAction::Battery { json: true }) }
+    ));
 }
 
 #[test]
@@ -377,7 +391,7 @@ fn metadata_is_complete_and_collision_free() {
         }
     }
     for id in [
-        CommandId::Root, CommandId::Device, CommandId::DeviceList, CommandId::Settings,
+        CommandId::Root, CommandId::Device, CommandId::DeviceList, CommandId::DeviceBattery, CommandId::Settings,
         CommandId::SettingsList, CommandId::SettingsGet, CommandId::SettingsSet,
         CommandId::CoreDevice, CommandId::CoreDeviceProbe, CommandId::Sync,
         CommandId::SyncMusic, CommandId::SyncPhotos, CommandId::SyncPhotosPull,
