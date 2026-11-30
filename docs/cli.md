@@ -22,6 +22,10 @@ Commands:
         List attached devices, names, iOS versions and pairing state.
         Usage: iphone device list [OPTIONS]
         Example: iphone device list
+      reveal-developer-mode
+        Reveal the Developer Mode toggle in Settings without enabling it.
+        Usage: iphone device reveal-developer-mode [OPTIONS]
+        Example: iphone device reveal-developer-mode
       battery
         Report the device's gas-gauge data as the phone reports it.
         Usage: iphone device battery [OPTIONS]
@@ -170,6 +174,7 @@ Examples:
   iphone -d ABC123 sync music ~/Music --dry-run
   iphone device
   iphone device list
+  iphone device reveal-developer-mode
   iphone device battery --json
   iphone settings list --json
   iphone settings list --json

@@ -220,6 +220,9 @@ fn build_cli(root: &CommandSpec, state: &ParseState) -> Result<Cli, ParseError> 
         CommandId::DeviceList => Command::Device {
             action: Some(DeviceAction::List),
         },
+        CommandId::DeviceDeveloperMode => Command::Device {
+            action: Some(DeviceAction::RevealDeveloperMode),
+        },
         CommandId::DeviceBattery => Command::Device {
             action: Some(DeviceAction::Battery { json: state.flags.contains(&OptionId::Json) }),
         },

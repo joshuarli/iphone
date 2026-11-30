@@ -18,6 +18,7 @@ pub enum CommandId {
     Device,
     DeviceList,
     DeviceBattery,
+    DeviceDeveloperMode,
     Settings,
     SettingsList,
     SettingsGet,
@@ -95,6 +96,7 @@ const ROOT_EXAMPLES: &[&str] = &["iphone -d ABC123 sync music ~/Music --dry-run"
 const DEVICE_EXAMPLES: &[&str] = &["iphone device"];
 const DEVICE_LIST_EXAMPLES: &[&str] = &["iphone device list"];
 const DEVICE_BATTERY_EXAMPLES: &[&str] = &["iphone device battery --json"];
+const DEVICE_DEVELOPER_MODE_EXAMPLES: &[&str] = &["iphone device reveal-developer-mode"];
 const SETTINGS_EXAMPLES: &[&str] = &["iphone settings list --json"];
 const SETTINGS_LIST_EXAMPLES: &[&str] = &["iphone settings list --json"];
 const SETTINGS_GET_EXAMPLES: &[&str] = &["iphone settings get device-name"];
@@ -292,6 +294,17 @@ fn device_spec(inherited: &[OptionSpec]) -> CommandSpec {
                 Vec::new(),
                 Vec::new(),
                 DEVICE_LIST_EXAMPLES,
+                false,
+                &nested,
+            ),
+            child(
+                CommandId::DeviceDeveloperMode,
+                "reveal-developer-mode",
+                "Reveal the Developer Mode toggle in Settings without enabling it.",
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                DEVICE_DEVELOPER_MODE_EXAMPLES,
                 false,
                 &nested,
             ),

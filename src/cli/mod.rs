@@ -40,6 +40,7 @@ pub enum Command {
 pub enum DeviceAction {
     List,
     Battery { json: bool },
+    RevealDeveloperMode,
 }
 
 #[derive(Debug)]

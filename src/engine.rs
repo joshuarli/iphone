@@ -59,6 +59,7 @@ pub fn run(cli: Cli) -> Result<(), AppError> {
             None => device_status(device).map_err(|e| AppError::new(3, e)),
             Some(DeviceAction::List) => devices().map_err(|e| AppError::new(3, e)),
             Some(DeviceAction::Battery { json }) => device_battery(device, json),
+            Some(DeviceAction::RevealDeveloperMode) => reveal_developer_mode(device),
         },
         Command::Settings { action } => match action {
             SettingsAction::List { json } => settings_list(device, json),
@@ -138,6 +139,15 @@ fn device_status(device_udid: Option<&str>) -> Result<()> {
         Transport::Usb => "USB",
         Transport::Network(_) => "Wi-Fi",
     });
+    Ok(())
+}
+
+fn reveal_developer_mode(device_udid: Option<&str>) -> Result<(), AppError> {
+    let mut device = ConnectedDevice::discover(device_udid).map_err(|e| AppError::new(3, e))?;
+    let stream = device.amfi_stream().map_err(|e| AppError::new(3, e))?;
+    let mut client = crate::device::amfi::Amfi::new(stream);
+    client.reveal().map_err(|e| AppError::new(3, e))?;
+    println!("Requested the Developer Mode toggle; check Settings > Privacy & Security.");
     Ok(())
 }
 

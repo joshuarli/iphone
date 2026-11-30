@@ -1,4 +1,5 @@
 pub mod afc;
+pub mod amfi;
 pub mod diagnostics;
 pub mod lockdown;
 pub mod pairing;
@@ -114,6 +115,10 @@ impl ConnectedDevice {
     /// The native Music transaction service.
     pub fn atc(&mut self, timeout: Duration) -> Result<Stream> {
         self.open_service("com.apple.atc", timeout)
+    }
+
+    pub fn amfi_stream(&mut self) -> Result<Stream> {
+        self.open_service("com.apple.amfi.lockdown", Duration::from_secs(30))
     }
 
     pub fn springboard_stream(&mut self) -> Result<Stream> {

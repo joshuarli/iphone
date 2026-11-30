@@ -49,6 +49,7 @@ fn top_level_help_has_complete_reference_in_a_fixed_order() {
     let blocks = [
         "  device\n",
         "      list\n",
+        "      reveal-developer-mode\n",
         "      battery\n",
         "  settings\n",
         "      list\n",
@@ -303,6 +304,14 @@ fn coredevice_probe_parses_with_json() {
 }
 
 #[test]
+fn reveal_developer_mode_parses() {
+    assert!(matches!(
+        parse_args(&["device", "reveal-developer-mode"]),
+        Ok(Invocation::Run(Cli { command: Command::Device { action: Some(DeviceAction::RevealDeveloperMode) }, .. }))
+    ));
+}
+
+#[test]
 fn invalid_control_values_exit_two_before_using_the_device() {
     assert_eq!(code(&["screenshot", "screen.png", "--format=gif"], false), ExitCode::from(2));
     assert_eq!(code(&["orientation", "rotate", "up"], false), ExitCode::from(2));
@@ -493,7 +502,8 @@ fn metadata_is_complete_and_collision_free() {
         }
     }
     for id in [
-        CommandId::Root, CommandId::Device, CommandId::DeviceList, CommandId::DeviceBattery, CommandId::Settings,
+        CommandId::Root, CommandId::Device, CommandId::DeviceList, CommandId::DeviceBattery,
+        CommandId::DeviceDeveloperMode, CommandId::Settings,
         CommandId::SettingsList, CommandId::SettingsGet, CommandId::SettingsSet,
         CommandId::CoreDevice, CommandId::CoreDeviceProbe, CommandId::Screenshot,
         CommandId::Clipboard, CommandId::ClipboardGet, CommandId::ClipboardSet,

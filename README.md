@@ -13,6 +13,8 @@ Local USB or Wi-Fi workflows for one paired iPhone:
   and lists the services the phone advertises through RSD.
 - `device battery` reports the phone's gas-gauge dictionary without inventing
   fields the device did not send.
+- `device reveal-developer-mode` asks AMFI to show the Developer Mode toggle in
+  Settings. It does not enable Developer Mode or restart the phone.
 - `springboard icons` reads the home-screen layout; it never writes it.
 - `screenshot`, `clipboard`, `app` and `orientation` use CoreDevice services.
   They fail with exit 3 when RSD does not advertise the service; the qualified
@@ -48,6 +50,7 @@ supported. Build from source with `cargo build --release`; see
 ```sh
 iphone device
 iphone device list
+iphone device reveal-developer-mode
 iphone settings list --json
 iphone -d <UDID> settings get device-name
 iphone -d <UDID> settings set device-name Joshua-iPhone

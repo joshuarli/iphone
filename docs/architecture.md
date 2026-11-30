@@ -20,6 +20,13 @@ reachable by Bonjour and lockdown while usbmuxd lists no device and AFC refuses
 connections. The Wi-Fi path is best-effort and unresolved; USB remains the
 supported path when a command must work.
 
+## Developer Mode
+
+`device reveal-developer-mode` sends AMFI action 0, which reveals the Developer
+Mode toggle under Settings → Privacy & Security without changing it. Action 1
+(enable) and action 2 (confirm after restart) are deliberately not exposed:
+they restart the phone and need an on-device confirmation.
+
 ## CoreDevice transport
 
 `coredevice probe` starts `com.apple.internal.devicecompute.CoreDeviceProxy`
