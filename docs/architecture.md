@@ -157,10 +157,23 @@ signed `delete_track` operations, never file unlinks or database replacement.
 Success is recorded only after a fresh catalogue read and installed-asset size
 check confirm the batch; the read is retried three times. Metadata may commit
 before audio finishes, so the next ordinary run reconciles installed targets,
-missing targets and locationless rows from the pending session. Only this tool's
-known staging files are cleaned up. A per-UDID `flock` and the narrow AFC
+missing targets and locationless rows from the pending session. Observation
+skips catalogue rows whose installed asset is missing and lets the planner
+replace them instead of aborting the sync. Cleanup removes this tool's fixed
+metadata and signature files, the final and artwork staging names, and the
+pre-rename `Airlock/Media/<asset>.<ext>` name derived from the pending target.
+Unknown staging files are left alone. A per-UDID `flock` and the narrow AFC
 `com.apple.itunes.lock_sync` sequence serialize this tool; they do not exclude
 Finder or another host.
+
+SIGINT and SIGTERM are checked before metadata staging, before each asset
+request and write, before each completion reply, and before `SyncFinished`.
+Cancellation stops before the next mutable step, unwinds the sync lock and
+commits the pending record for the next run. A second signal restores the
+default disposition and kills the process. Process-crash recovery is the
+committed boundary; power-loss fsync of the state directory is not claimed.
+Initialization writes no `library-init.json`: no reader exists, and the state
+directory is created atomically before use.
 
 New libraries are initialized inside the real sync once their preconditions
 hold. Dry runs never initialize. An unreadable or damaged catalogue is an

@@ -5,7 +5,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 
 use crate::{
     cli::{Cli, Command, CoreDeviceAction, DeviceAction, SettingsAction, SyncTarget},
@@ -110,6 +110,15 @@ pub fn run(cli: Cli) -> Result<(), AppError> {
 fn check_cancelled() -> Result<(), AppError> {
     if crate::signal::cancelled() {
         return Err(AppError::new(130, anyhow::anyhow!("interrupted")));
+    }
+    Ok(())
+}
+
+/// Stops before the next mutable step inside a sync session. The caller
+/// unwinds, the sync lock is released and the pending record is committed.
+fn check_cancelled_io() -> Result<()> {
+    if crate::signal::cancelled() {
+        bail!("interrupted before the next mutable step");
     }
     Ok(())
 }
@@ -588,7 +597,7 @@ fn sync(source: &Path, device_udid: Option<&str>, dry_run: bool, verify: bool, a
     }
     if should_initialize(dry_run, snapshot.state.is_uninitialized()) {
         println!("Genuinely new Music library: establishing a stable identity and hidden playlist.");
-        initialize(&mut device, &mut afc, &state_dir)
+        initialize(&mut device, &mut afc)
             .map_err(|e| AppError::new(5, e))?;
         let (_refresh_capture, refreshed) = Catalogue::capture(&mut afc, &scratch)
             .map_err(|e| AppError::new(4, e))?;
@@ -731,6 +740,9 @@ fn hash_unbound_phone_audio(
         if bound.contains(&track.sync_id) || track.path.is_empty() || track.file_size > MAX_AUDIO as u64 {
             continue;
         }
+        if !afc.exists(&track.path)? {
+            continue;
+        }
         digests.insert(track.sync_id, afc.hash_file(&track.path, MAX_AUDIO)?);
     }
     Ok(digests)
@@ -807,6 +819,15 @@ fn cleanup_own_staging(afc: &mut crate::device::afc::Afc, state: &DeviceState) -
                 if afc.exists(&staged)? {
                     afc.remove(&staged)?;
                 }
+                if let Some(extension) = std::path::Path::new(&target.permanent_path)
+                    .extension()
+                    .and_then(|extension| extension.to_str())
+                {
+                    let pre_rename = format!("Airlock/Media/{}.{}", target.asset_id, extension);
+                    if afc.exists(&pre_rename)? {
+                        afc.remove(&pre_rename)?;
+                    }
+                }
                 let artwork = format!("Airlock/Media/Artwork/{}", target.asset_id);
                 if afc.exists(&artwork)? {
                     afc.remove(&artwork)?;
@@ -843,6 +864,7 @@ fn apply_with_stream(
     let ApplyContext { afc, operation, identity, library_id, plan, scan, device_state } = context;
     let atc_client = atc::Client::new(stream);
     let mut session = atc_client.connect(library_id, host_name, identity.media_anchor)?;
+    check_cancelled_io()?;
     session.stage_metadata(afc, operation)?;
     session.finish_metadata()?;
 
@@ -858,6 +880,7 @@ fn apply_with_stream(
             _ => None,
         }).collect();
         for request in requests {
+            check_cancelled_io()?;
             let sync_id = request.asset_id.parse::<u64>().context("phone returned a non-numeric AssetID")?;
             let file = by_id.get(&sync_id).copied();
             let mut completed_path = None;
@@ -873,6 +896,7 @@ fn apply_with_stream(
                         file.relative_path
                     );
                     let staged = format!("Airlock/Media/{}.{}", request.asset_id, file.format.extension);
+                    check_cancelled_io()?;
                     afc.write_new(&staged, &bytes, MAX_AUDIO)?;
                     let written = afc.hash_file(&staged, MAX_AUDIO)?;
                     ensure!(written == file.digest, "staged audio for {} failed host-side verification", file.relative_path);
@@ -898,6 +922,7 @@ fn apply_with_stream(
                     }
                 }
             }
+            check_cancelled_io()?;
             if let Some(path) = completed_path {
                 session.complete_asset(&request.asset_id, &path)?;
             } else {
@@ -911,6 +936,7 @@ fn apply_with_stream(
         }
     }
     if manifest.is_some() {
+        check_cancelled_io()?;
         session.wait_finished()?;
     }
     Ok(())
@@ -1019,7 +1045,7 @@ fn verify_assets(afc: &mut crate::device::afc::Afc, plan: &Plan, scan: &SourceSn
     Ok(())
 }
 
-fn initialize(device: &mut ConnectedDevice, afc: &mut crate::device::afc::Afc, state_dir: &Path) -> Result<()> {
+fn initialize(device: &mut ConnectedDevice, afc: &mut crate::device::afc::Afc) -> Result<()> {
     for folder in ["iTunes_Control", "iTunes_Control/iTunes", "iTunes_Control/Sync", "iTunes_Control/Sync/Media"] {
         afc.ensure_dir(folder)?;
     }
@@ -1040,15 +1066,6 @@ fn initialize(device: &mut ConnectedDevice, afc: &mut crate::device::afc::Afc, s
     session.stage_metadata(afc, &operation)?;
     session.finish_metadata()?;
     session.wait_finished()?;
-    let init = LibraryIdentityInit {
-        library_id: identity.library_id.clone(),
-        catalog_id: identity.catalog_id,
-        user_id: identity.user_id,
-        database_pid,
-        playlist_pid,
-    };
-    let bytes = serde_json::to_vec_pretty(&init)?;
-    crate::state::write_atomic(&state_dir.join("library-init.json"), &bytes)?;
     Ok(())
 }
 
@@ -1071,15 +1088,6 @@ fn load_cache(path: &Path) -> Result<SourceCache> {
 
 fn write_cache(path: &Path, cache: &SourceCache) -> Result<()> {
     crate::state::write_atomic(path, &serde_json::to_vec_pretty(cache)?)
-}
-
-#[derive(serde::Serialize, serde::Deserialize)]
-struct LibraryIdentityInit {
-    library_id: String,
-    catalog_id: u64,
-    user_id: u64,
-    database_pid: u64,
-    playlist_pid: u64,
 }
 
 #[derive(Default, serde::Serialize, serde::Deserialize)]
@@ -1613,5 +1621,54 @@ mod tests {
         snapshot.tracks[0].path.clear();
         let next = plan::build(&scan, &snapshot, &empty_state, &BTreeMap::new(), false).unwrap();
         assert!(next.actions.iter().any(|action| matches!(action, Action::Remove { sync_id: 65540, .. })));
+    }
+
+    #[test]
+    fn a_missing_installed_asset_does_not_abort_observation() {
+        let (local, phone) = UnixStream::pair().unwrap();
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let peer = std::thread::spawn(move || serve_afc(phone, None, events));
+        let mut afc = Afc::new(Stream::plain(local));
+        afc.ensure_dir("iTunes_Control/Music").unwrap();
+        afc.write_new("iTunes_Control/Music/present.mp3", b"audio", MAX_AUDIO).unwrap();
+        let mut snapshot = plan::tests::sample_snapshot(vec![
+            plan::tests::sample_track(1),
+            plan::tests::sample_track(2),
+        ]);
+        snapshot.tracks[0].path = "iTunes_Control/Music/present.mp3".into();
+        snapshot.tracks[1].path = "iTunes_Control/Music/absent.mp3".into();
+        let digests = hash_unbound_phone_audio(&mut afc, &snapshot, &DeviceState::default()).unwrap();
+        assert!(digests.contains_key(&1));
+        assert!(!digests.contains_key(&2));
+        drop(afc);
+        peer.join().unwrap();
+    }
+
+    #[test]
+    fn cleanup_removes_the_pre_rename_staging_name() {
+        let (local, phone) = UnixStream::pair().unwrap();
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let peer = std::thread::spawn(move || serve_afc(phone, None, events));
+        let mut afc = Afc::new(Stream::plain(local));
+        afc.ensure_dir("Airlock/Media/Artwork").unwrap();
+        let paths = ["Airlock/Media/42.mp3", "Airlock/Media/42", "Airlock/Media/Artwork/42"];
+        for path in paths {
+            afc.write_new(path, b"x", 4096).unwrap();
+        }
+        let mut state = DeviceState::default();
+        state.pending = Some(PendingSession {
+            id: "test".into(), anchor: 5, operation_sha256: "digest".into(), started: true,
+            targets: vec![crate::state::PendingTarget {
+                relative_path: "song.mp3".into(), digest: String::new(), sync_id: 42,
+                permanent_path: "iTunes_Control/Music/F00/AAAA.mp3".into(),
+                asset_id: "42".into(), parts: 0, settled: false,
+            }],
+        });
+        cleanup_own_staging(&mut afc, &state).unwrap();
+        for path in paths {
+            assert!(!afc.exists(path).unwrap(), "{path} survived cleanup");
+        }
+        drop(afc);
+        peer.join().unwrap();
     }
 }

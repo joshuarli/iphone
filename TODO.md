@@ -1,16 +1,6 @@
 Prefix: IMS
 Next: 10
 
-### IMS-1 · P1 · Interrupted asset uploads cannot reliably converge on the next sync
-
-- **Area:** transaction recovery
-- **Where:** src/engine.rs:179; src/engine.rs:237; src/engine.rs:281; src/engine.rs:355-374; src/engine.rs:613
-- **Problem:** A committed catalogue row whose audio file is missing still makes hash_unbound_phone_audio abort before planning. cleanup_own_staging removes the final and artwork Airlock paths but not the pre-rename Airlock/Media/<asset>.<ext> name. Music has no signal policy, and initialization still writes library-init.json.
-- **Recommendation:** Reconcile missing and partial assets into the planner instead of aborting observation. Clean the exact pre-rename staging name as well as the final and artwork names. Define a bounded SIGINT/SIGTERM policy that releases the sync lock and keeps the pending record. Decide whether library-init.json has a reader; if not, remove it.
-- **Fix with:** durable-state
-- **Effort:** L
-- **Design:** docs/rfc/IMS-1-interrupted-asset-recovery.md
-
 ### IMS-2 · P1 · --verify never verifies audio for bound tracks
 
 - **Area:** verification
