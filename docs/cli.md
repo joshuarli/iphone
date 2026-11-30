@@ -1,0 +1,90 @@
+# CLI reference
+
+`iphone --help` is the complete contract. A bare `iphone` prints the same text
+and exits 0; `-h`/`--help` works at every level before required arguments are
+checked. Help and version print to stdout, usage errors to stderr with exit 2.
+
+```text
+Mirror local music to an iPhone and export its photos over USB
+
+Usage: iphone [OPTIONS] <COMMAND>
+
+Common options:
+  -h, --help  print help for this command, or the full reference at the top level
+  -V, --version  print the version and source revision
+  -d, --device <UDID>  target one iPhone by UDID (required when more than one is attached)
+
+Commands:
+  device
+    Show the active iPhone, or list attached phones.
+    Usage: iphone device [OPTIONS] [COMMAND]
+      list
+        List attached USB devices, names, iOS versions and pairing state.
+        Usage: iphone device list [OPTIONS]
+        Example: iphone device list
+    Example: iphone device
+  sync
+    Sync a media kind with the selected phone.
+    Usage: iphone sync [OPTIONS] <COMMAND>
+      music
+        Make a music folder authoritative for the phone's Music app.
+        Usage: iphone sync music [OPTIONS] <SOURCE>
+        Arguments:
+          <SOURCE>  local music folder to mirror into the phone (required)
+        Options:
+          --dry-run  plan and verify without any catalogue, media or staging mutation
+          --verify  rehash all source and phone audio before planning
+          --allow-empty  allow an intentionally empty source to clear the phone
+        Example: iphone -d ABC123 sync music ~/Music --dry-run
+      photos
+        Export photos from the selected iPhone to a local directory.
+        Usage: iphone sync photos [OPTIONS] [COMMAND]
+          export
+            Export accessible original media from the iPhone into a local archive.
+            Usage: iphone sync photos export [OPTIONS] <DESTINATION>
+            Arguments:
+              <DESTINATION>  local destination directory for the archive (required)
+            Options:
+              --dry-run  print the plan without creating the destination or transferring media
+              --verify  hash local and phone media before planning
+            Example: iphone -d ABC123 sync photos export ~/Pictures/Export --dry-run
+        Example: iphone sync photos
+    Example: iphone sync music ~/Music --dry-run
+
+Examples:
+  iphone -d ABC123 sync music ~/Music --dry-run
+  iphone device
+  iphone device list
+  iphone sync music ~/Music --dry-run
+  iphone -d ABC123 sync music ~/Music --dry-run
+  iphone -d ABC123 sync music ~/Music
+  iphone -d ABC123 sync music ~/Music --verify
+  iphone sync music ~/Music --allow-empty
+  iphone sync photos
+  iphone -d ABC123 sync photos export ~/Pictures/Export --dry-run
+  iphone -d ABC123 sync photos export ~/Pictures/Export
+  iphone sync photos export ~/Pictures/Export --verify
+
+Exit codes:
+  0 success or no-op   1 I/O or internal error   2 usage or unsupported command
+  3 device or pairing   4 source, preflight or catalogue   5 mutation
+Ctrl-C stops after the current file; a second Ctrl-C forces exit. The shell
+reports 130 for SIGINT or 143 for SIGTERM. Saved exports are kept; rerun resumes.
+```
+
+The long options accept `--name=value` as well as `--name value`, and `--`
+ends option parsing. `-d` is accepted before or after any subcommand. Short
+options cluster, so `-hd` prints the top-level help. `ABC123`, `~/Music` and
+`~/Pictures/Export` are example values, not required literals.
+
+`iphone --version` (also `-V`) prints `iphone <version> (git <short-sha>)`. The SHA is
+embedded at build time from git; builds without a git checkout must set
+`IPHONE_GIT_SHA` to a known hexadecimal release SHA, and `unknown` or `dirty`
+are rejected rather than printed. Build reruns are wired to git's HEAD, refs
+and packed refs through `git rev-parse --git-dir`.
+
+The owned-tool footer is printed once at the end of top-level help and version
+output only when stdout is a terminal. Redirected output is stable for scripts:
+it has no footer. Command-level help pages name the top-level reference
+instead of repeating the footer. `sync photos` without `export` remains an
+unsupported command with exit 2; there is no Mac → iPhone photo import path.

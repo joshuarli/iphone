@@ -44,6 +44,38 @@ struct Packet {
     payload: Vec<u8>,
 }
 
+pub struct ReadHandle<'a> {
+    fd: Option<u64>,
+    afc: &'a mut Afc,
+}
+
+impl<'a> ReadHandle<'a> {
+    pub fn read_chunk(&mut self, max: usize) -> Result<Vec<u8>> {
+        ensure!(max <= CHUNK, "AFC read too large");
+        let fd = self.fd.context("AFC read handle is closed")?;
+        let chunk = self.afc.read_at(fd, max)?;
+        ensure!(
+            chunk.len() <= max,
+            "AFC READ returned {} bytes, exceeding requested {max}",
+            chunk.len()
+        );
+        Ok(chunk)
+    }
+
+    pub fn close(mut self) -> Result<()> {
+        let fd = self.fd.take().context("AFC read handle is closed")?;
+        self.afc.close(fd)
+    }
+}
+
+impl Drop for ReadHandle<'_> {
+    fn drop(&mut self) {
+        if let Some(fd) = self.fd.take() {
+            let _ = self.afc.close(fd);
+        }
+    }
+}
+
 impl Afc {
     pub fn new(stream: Stream) -> Self {
         Self { stream, sequence: 0 }
@@ -118,10 +150,15 @@ impl Afc {
 
     pub fn list_dir(&mut self, path: &str) -> Result<Vec<String>> {
         let response = self.call(3, path.as_bytes(), &[])?;
-        Ok(split_nul(&response.payload)
-            .filter(|name| *name != "." && *name != "..")
-            .map(str::to_owned)
-            .collect())
+        let mut names = Vec::new();
+        for entry in split_nul_bytes(&response.payload) {
+            if entry == b"." || entry == b".." {
+                continue;
+            }
+            let name = std::str::from_utf8(entry).context("AFC directory entry is not UTF-8")?;
+            names.push(name.to_owned());
+        }
+        Ok(names)
     }
 
     pub fn stat(&mut self, path: &str) -> Result<BTreeMap<String, String>> {
@@ -131,7 +168,12 @@ impl Afc {
 
     pub fn file_size(&mut self, path: &str) -> Result<u64> {
         let info = self.stat(path)?;
-        Ok(parse_size(&info)? as u64)
+        parse_size_u64(&info)
+    }
+
+    pub fn file_size_u64(&mut self, path: &str) -> Result<u64> {
+        let info = self.stat(path)?;
+        parse_size_u64(&info)
     }
 
     pub fn exists(&mut self, path: &str) -> Result<bool> {
@@ -181,6 +223,11 @@ impl Afc {
         Ok(u64::from_le_bytes(response.header_payload[..8].try_into().unwrap()))
     }
 
+    pub fn open_read(&mut self, path: &str) -> Result<ReadHandle<'_>> {
+        let fd = self.open(path, RDONLY)?;
+        Ok(ReadHandle { fd: Some(fd), afc: self })
+    }
+
     pub fn close(&mut self, fd: u64) -> Result<()> {
         self.call(FILE_CLOSE, &fd.to_le_bytes(), &[])?;
         Ok(())
@@ -191,6 +238,11 @@ impl Afc {
         let mut payload = fd.to_le_bytes().to_vec();
         payload.extend_from_slice(&(length as u64).to_le_bytes());
         let response = self.call(READ, &payload, &[])?;
+        ensure!(
+            response.payload.len() <= length,
+            "AFC READ returned {} bytes, exceeding requested {length}",
+            response.payload.len()
+        );
         Ok(response.payload)
     }
 
@@ -215,17 +267,25 @@ impl Afc {
 
     pub fn read_file(&mut self, path: &str, limit: usize) -> Result<Vec<u8>> {
         let info = self.stat(path)?;
-        let size = parse_size(&info)?;
-        ensure!(size <= limit, "AFC file {path} of {size} bytes exceeds {limit}");
-        let fd = self.open(path, RDONLY)?;
-        let mut out = Vec::with_capacity(size);
-        while out.len() < size {
-            let chunk = self.read_at(fd, (size - out.len()).min(CHUNK))?;
+        let size = parse_size_u64(&info)?;
+        ensure!(size <= limit as u64, "AFC file {path} of {size} bytes exceeds {limit}");
+        let mut handle = self.open_read(path)?;
+        let mut out = Vec::with_capacity(size as usize);
+        let mut remaining = size;
+        while remaining > 0 {
+            let want = remaining.min(CHUNK as u64) as usize;
+            let chunk = handle.read_chunk(want)?;
             ensure!(!chunk.is_empty(), "AFC read returned no data before EOF");
+            ensure!(
+                chunk.len() <= want,
+                "AFC READ returned {} bytes, exceeding requested {want}",
+                chunk.len()
+            );
             out.extend_from_slice(&chunk);
+            remaining -= chunk.len() as u64;
         }
-        self.close(fd)?;
-        ensure!(out.len() == size, "AFC short read");
+        handle.close()?;
+        ensure!(out.len() as u64 == size, "AFC short read");
         Ok(out)
     }
 
@@ -234,18 +294,24 @@ impl Afc {
     pub fn hash_file(&mut self, path: &str, limit: usize) -> Result<String> {
         use sha2::{Digest, Sha256};
         let info = self.stat(path)?;
-        let size = parse_size(&info)?;
-        ensure!(size <= limit, "AFC file {path} of {size} bytes exceeds {limit}");
-        let fd = self.open(path, RDONLY)?;
+        let size = parse_size_u64(&info)?;
+        ensure!(size <= limit as u64, "AFC file {path} of {size} bytes exceeds {limit}");
+        let mut handle = self.open_read(path)?;
         let mut hasher = Sha256::new();
         let mut remaining = size;
         while remaining > 0 {
-            let chunk = self.read_at(fd, remaining.min(CHUNK))?;
+            let want = remaining.min(CHUNK as u64) as usize;
+            let chunk = handle.read_chunk(want)?;
             ensure!(!chunk.is_empty(), "AFC read returned no data before EOF");
+            ensure!(
+                chunk.len() <= want,
+                "AFC READ returned {} bytes, exceeding requested {want}",
+                chunk.len()
+            );
             hasher.update(&chunk);
-            remaining -= chunk.len();
+            remaining -= chunk.len() as u64;
         }
-        self.close(fd)?;
+        handle.close()?;
         const HEX: &[u8; 16] = b"0123456789abcdef";
         let digest = hasher.finalize();
         let mut out = String::with_capacity(64);
@@ -273,11 +339,12 @@ impl Afc {
     }
 }
 
+fn split_nul_bytes(bytes: &[u8]) -> impl Iterator<Item = &[u8]> {
+    bytes.split(|byte| *byte == 0).filter(|part| !part.is_empty())
+}
+
 fn split_nul(bytes: &[u8]) -> impl Iterator<Item = &str> {
-    bytes
-        .split(|byte| *byte == 0)
-        .filter(|part| !part.is_empty())
-        .filter_map(|part| std::str::from_utf8(part).ok())
+    split_nul_bytes(bytes).filter_map(|part| std::str::from_utf8(part).ok())
 }
 
 fn parse_kv(bytes: &[u8]) -> BTreeMap<String, String> {
@@ -292,6 +359,12 @@ fn parse_kv(bytes: &[u8]) -> BTreeMap<String, String> {
 }
 
 fn parse_size(info: &BTreeMap<String, String>) -> Result<usize> {
+    info.get("st_size")
+        .and_then(|size| size.parse().ok())
+        .context("AFC stat has no st_size")
+}
+
+fn parse_size_u64(info: &BTreeMap<String, String>) -> Result<u64> {
     info.get("st_size")
         .and_then(|size| size.parse().ok())
         .context("AFC stat has no st_size")
@@ -451,6 +524,91 @@ mod tests {
         bad[0] = 0;
         phone.write_all(&bad).unwrap();
         assert!(client.join().unwrap());
+    }
+
+    #[test]
+    fn rejects_oversized_read_response() {
+        use std::io::Write;
+        let (local, mut phone) = std::os::unix::net::UnixStream::pair().unwrap();
+        for reply in [
+            frame(0, FILE_OPEN, &7u64.to_le_bytes(), &[]),
+            frame(1, READ, &[], b"0123456789"),
+            frame(2, STATUS, &0u64.to_le_bytes(), &[]),
+        ] {
+            phone.write_all(&reply).unwrap();
+        }
+        let mut afc = Afc::new(Stream::plain(local));
+        let fd = afc.open("x", RDONLY).unwrap();
+        let error = afc.read_at(fd, 4).unwrap_err();
+        assert!(error.to_string().contains("exceeding"), "{error:#}");
+
+        let (local, mut phone) = std::os::unix::net::UnixStream::pair().unwrap();
+        for reply in [
+            frame(0, FILE_OPEN, &7u64.to_le_bytes(), &[]),
+            frame(1, READ, &[], b"0123456789"),
+            frame(2, STATUS, &0u64.to_le_bytes(), &[]),
+        ] {
+            phone.write_all(&reply).unwrap();
+        }
+        let mut afc = Afc::new(Stream::plain(local));
+        let mut handle = afc.open_read("x").unwrap();
+        let error = handle.read_chunk(4).unwrap_err();
+        assert!(error.to_string().contains("exceeding"), "{error:#}");
+    }
+
+    #[test]
+    fn list_dir_rejects_non_utf8_entry() {
+        use std::io::Write;
+        let (local, mut phone) = std::os::unix::net::UnixStream::pair().unwrap();
+        phone.write_all(&frame(0, 3, &[], b".\0..\0bad\xff\0")).unwrap();
+        let mut afc = Afc::new(Stream::plain(local));
+        let error = afc.list_dir("x").unwrap_err();
+        assert!(error.to_string().contains("not UTF-8"), "{error:#}");
+    }
+
+    #[test]
+    fn closes_descriptor_on_mid_read_failure() {
+        use std::io::Write;
+        let (local, mut phone) = std::os::unix::net::UnixStream::pair().unwrap();
+        phone.set_read_timeout(Some(std::time::Duration::from_secs(2))).unwrap();
+        for reply in [
+            frame(0, GET_FILE_INFO, &[], b"st_size\020\0"),
+            frame(1, FILE_OPEN, &7u64.to_le_bytes(), &[]),
+            frame(2, READ, &[], b""),
+            frame(3, STATUS, &0u64.to_le_bytes(), &[]),
+        ] {
+            phone.write_all(&reply).unwrap();
+        }
+        let mut afc = Afc::new(Stream::plain(local));
+        assert!(afc.read_file("x", 1024).is_err());
+
+        let (_, opcode, _, _) = read_frame(&mut phone);
+        assert_eq!(opcode, GET_FILE_INFO);
+        let (_, opcode, _, _) = read_frame(&mut phone);
+        assert_eq!(opcode, FILE_OPEN);
+        let (_, opcode, _, _) = read_frame(&mut phone);
+        assert_eq!(opcode, READ);
+        let (_, opcode, header, _) = read_frame(&mut phone);
+        assert_eq!(opcode, FILE_CLOSE);
+        assert_eq!(u64::from_le_bytes(header[..8].try_into().unwrap()), 7);
+    }
+
+    #[test]
+    fn parses_u64_size() {
+        let mut info = BTreeMap::new();
+        info.insert("st_size".to_owned(), u64::MAX.to_string());
+        assert_eq!(parse_size_u64(&info).unwrap(), u64::MAX);
+        info.insert("st_size".to_owned(), "nope".to_owned());
+        assert!(parse_size_u64(&info).is_err());
+
+        use std::io::Write;
+        let (local, mut phone) = std::os::unix::net::UnixStream::pair().unwrap();
+        let mut stat = b"st_size\0".to_vec();
+        stat.extend_from_slice(u64::MAX.to_string().as_bytes());
+        stat.push(0);
+        phone.write_all(&frame(0, GET_FILE_INFO, &[], &stat)).unwrap();
+        let mut afc = Afc::new(Stream::plain(local));
+        assert_eq!(afc.file_size_u64("x").unwrap(), u64::MAX);
     }
 
     fn hex(bytes: impl AsRef<[u8]>) -> String {

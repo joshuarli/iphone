@@ -1,0 +1,96 @@
+//! Command-line entry point: one schema drives parsing, help and dispatch.
+
+mod command;
+mod error;
+mod help;
+mod parse;
+mod version;
+
+#[cfg(test)]
+mod tests;
+
+use std::ffi::OsString;
+use std::io::IsTerminal;
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use parse::Invocation;
+
+#[derive(Debug)]
+pub struct Cli {
+    pub device: Option<String>,
+    pub command: Command,
+}
+
+#[derive(Debug)]
+pub enum Command {
+    Device { action: Option<DeviceAction> },
+    Sync { target: SyncTarget },
+}
+
+#[derive(Debug)]
+pub enum DeviceAction {
+    List,
+}
+
+#[derive(Debug)]
+pub enum SyncTarget {
+    Music {
+        source: PathBuf,
+        dry_run: bool,
+        verify: bool,
+        allow_empty: bool,
+    },
+    Photos,
+    PhotosExport {
+        destination: PathBuf,
+        dry_run: bool,
+        verify: bool,
+    },
+}
+
+pub fn run<I, T>(args: I) -> ExitCode
+where
+    I: IntoIterator<Item = T>,
+    T: Into<OsString>,
+{
+    execute(args, std::io::stdout().is_terminal())
+}
+
+fn execute<I, T>(args: I, terminal: bool) -> ExitCode
+where
+    I: IntoIterator<Item = T>,
+    T: Into<OsString>,
+{
+    match parse::parse(args) {
+        Ok(Invocation::Run(cli)) => match crate::engine::run(cli) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("iphone: {error}");
+                ExitCode::from(u8::try_from(error.code).unwrap_or(1))
+            }
+        },
+        Ok(Invocation::Help(path)) => {
+            let root = command::root_spec();
+            let names: Vec<&str> = path.iter().map(String::as_str).collect();
+            match parse::spec_for_path(&root, &path) {
+                Ok(spec) => {
+                    println!("{}", help::render(spec, &names, terminal));
+                    ExitCode::SUCCESS
+                }
+                Err(error) => {
+                    eprintln!("{error}");
+                    ExitCode::from(2)
+                }
+            }
+        }
+        Ok(Invocation::Version) => {
+            println!("{}", version::line(terminal));
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::from(2)
+        }
+    }
+}

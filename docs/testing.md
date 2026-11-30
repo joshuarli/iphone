@@ -44,6 +44,54 @@ grouping, artwork and playback still need a human check. To finish qualifying:
    before host-state commit, and during deletions; rerun and confirm
    convergence without duplicates.
 
+## Photos export source qualification
+
+On the same iPhone 15,5 / iOS 27.2.1 pair, a read-only AFC walk found:
+
+- `DCIM/100APPLE` with 8 JPEG (`IMG_0001.JPG` … `IMG_0008.JPG`) and 7 DNG
+  (`IMG_0001.dng` … `IMG_0007.dng`) originals, and empty `DCIM/.MISC/Timelapse`
+  and `DCIM/.MISC/Incoming` directories.
+- Empty `Photos` and `PhotoStreamsData` roots; `PhotoData/UBF` returned AFC
+  error 10 (inaccessible). No cloud access was attempted.
+- Per-file stat fields `st_size`, `st_mtime`, `st_birthtime` and `st_ifmt`.
+
+That proves access to original DCIM files, not a complete logical Photos
+library. Camera screenshots, videos, Live Photo pairs, burst members, edited
+renditions and adjustment sidecars are not present on this test device and
+remain unqualified. Native Image Capture exposes pairing, originality and
+catalog-completion information that AFC does not; the exporter reports resource
+counts and unknown logical pairing instead of inventing assets.
+
+Offline tests cover a deterministic fake read-only source: zero-read unchanged
+reruns, new and backdated additions, versioned replacements, case and Unicode
+collisions, locally modified exports, corruption detection, orphan adoption,
+short reads, oversized responses, premature EOF, source changes mid-transfer,
+partial enumeration, cancellation, >4 GiB counters and dry-run with no writes.
+
+Live export into a dedicated local directory on that pair:
+
+- First export: 15 resources, 15 files, 86,888,673 bytes in 3.13 s wall
+  (0.25 s user, 0.09 s sys, about 27.7 MB/s), 7.18 MB peak RSS.
+- Unchanged repeat: 0 transfers, 15 unchanged, 0.05 s. `--verify`: 0 transfers,
+  15 unchanged, 2.69 s.
+- A deleted local export was restored with exactly one 890,187-byte transfer.
+- Removing one resource from export state while leaving its published file made
+  the next run adopt it by hash with zero transfers.
+- A same-size, same-mtime local corruption was reported by `--verify` with exit
+  5 and the file was preserved. An ordinary local edit was also reported as a
+  conflict and preserved.
+- `--dry-run` enumerated and planned without creating the destination.
+- A real SIGINT during transfer discarded the in-flight temporary file, kept the
+  one completed file, printed the interruption notice and died by signal (shell
+  exit 130). An ordinary rerun exported only the other 14 files, ended with zero
+  failures and left no `.part` files.
+
+Still pending: an independent native Image Capture export (a Swift
+ImageCaptureCore probe timed out waiting for a complete content catalog and
+needs user authorization), adding a new on-phone photo (out of scope for this
+read-only stage), and content categories absent from this phone: videos, Live
+Photo pairs, bursts, screenshots, edited renditions and adjustment sidecars.
+
 ## Known limits
 
 - The signer implements one recovered fixed-host profile. A different Grappa

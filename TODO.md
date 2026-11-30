@@ -10,6 +10,15 @@ Next: 7
 - **Effort:** L
 - **Design:** docs/rfc/IMS-1-interrupted-asset-recovery.md
 
+### PHS-1 · Deferred · Mac → iPhone Photos import qualification
+
+Do not implement until the export stage is reviewed and explicitly authorized.
+Open questions: what legitimate local protocol publishes assets into native
+Photos; whether it creates computer-synced albums or Camera Roll assets; what
+ownership rules protect existing phone photos; and what evidence establishes
+Live Photo pairing and interruption recovery. Writing into `DCIM`, editing the
+Photos database, or reusing Music's ATC operations is not a qualified import.
+
 ### IMS-2 · P1 · --verify never verifies audio for bound tracks
 
 - **Area:** verification

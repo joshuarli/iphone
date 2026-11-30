@@ -47,6 +47,33 @@ reimplementation of one observed profile built from standard crypto crates.
 the narrow sync lock and the ATC service were added from rustunes' transport
 documentation, not copied from idevice.
 
+## icloud-photos-downloader (design reference only)
+
+- Revision: `6e1812ec8f730dd50a09cb420723e3f8e9bfc222`
+- License: MIT, Copyright (c) 2016 Nathan Broadbent. Full notice in
+  `THIRD_PARTY_LICENSES-icloudpd.txt`.
+- No code or test data was copied. The local exporter adapts transfer
+  invariants from `src/icloudpd/download.py`, `tests/test_partial_download.py`,
+  `tests/test_filenames.py`, `tests/test_download_live_photos.py` and
+  `docs/{naming,size,raw}.md`: a same-directory temporary file published by
+  rename only after an authoritative size check, distinct paths for collisions
+  instead of silent overwrite, zero-write dry runs, and separate treatment of
+  Live Photo and RAW companions whose logical pairing is not inferred from
+  basenames.
+
+## Other references
+
+- `libimobiledevice/ifuse` at `f7eac74184ff240c8ba9cf9b413eed75968a462a`
+  (`src/ifuse.c`, LGPL 2.1-or-later, Copyright (c) 2008 Matt Colyer) was read
+  only as an independent description of ordinary AFC filesystem access
+  (`getattr`→file info, `readdir`→directory listing, `open`/`read`/`release`).
+  No code was copied and it is not a runtime dependency.
+- Apple Image Capture documentation (`image-capture-imgcp1003/mac` and
+  ImageCaptureCore `ICCameraFile`, `ICCameraDevice.contentCatalogPercentCompleted`,
+  `ICCameraDeviceDelegate`, `ICCameraItem`) was consulted to distinguish AFC
+  filesystem access from a complete native Photos-library export. No Apple
+  material is redistributed.
+
 ## Third-party audio fixtures
 
 `tests/fixtures/tone-*.{mp3,m4a,wav,flac,aif}` were generated with FFmpeg as

@@ -17,6 +17,26 @@ untouched. A placeholder with a local Music asset is ambiguous and stops the
 sync. Incomplete rows with no location stay in scope so a later run
 can repair or delete them.
 
+## Photos export
+
+`sync photos export` is the opposite direction: the phone is read-only and the
+Mac destination is an archive, not an authoritative source. Enumeration walks
+the AFC `DCIM` tree recursively and reports each file as a resource identified
+by its source-relative path plus size, mtime and birthtime. No logical Photos
+asset ID, album, caption, favorite, edit history or rendered effect is claimed.
+Live Photo and RAW/JPEG companions are exported as separate resources; a known
+pairing is never inferred from matching basenames.
+
+The exporter has no ATC session, staging write, delete or database access. Its
+read-only source trait exposes only enumeration, stat and streaming reads, so
+tests cannot issue mutations. Exports stream in bounded chunks to a uniquely
+owned temporary file in the destination directory, hash the received bytes on
+the host, check authoritative source size and identity before and after the
+read, and publish by rename only when complete. State is keyed by UDID and
+canonical destination root and is committed after publication; a published
+file whose state write was lost is adopted by hash on the next run. Existing
+unrelated or locally edited files are preserved and reported as conflicts.
+
 ## Planning
 
 The source tree is preflighted before any mutation. Whole-file SHA-256 digests,

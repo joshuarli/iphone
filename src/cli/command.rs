@@ -1,0 +1,443 @@
+//! The command surface as data: parsing, validation, usage and help all read
+//! these specs.
+
+pub const BIN: &str = "iphone";
+
+pub const ABOUT: &str = "Mirror local music to an iPhone and export its photos over USB";
+
+pub const EXIT_CODES: &str = "\
+Exit codes:
+  0 success or no-op   1 I/O or internal error   2 usage or unsupported command
+  3 device or pairing   4 source, preflight or catalogue   5 mutation
+Ctrl-C stops after the current file; a second Ctrl-C forces exit. The shell
+reports 130 for SIGINT or 143 for SIGTERM. Saved exports are kept; rerun resumes.";
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum CommandId {
+    Root,
+    Device,
+    DeviceList,
+    Sync,
+    SyncMusic,
+    SyncPhotos,
+    SyncPhotosExport,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum OptionId {
+    Help,
+    Version,
+    Device,
+    DryRun,
+    Verify,
+    AllowEmpty,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct OptionSpec {
+    pub id: OptionId,
+    pub short: Option<char>,
+    pub long: &'static str,
+    pub value_name: Option<&'static str>,
+    pub repeatable: bool,
+    pub default: Option<&'static str>,
+    pub env: Option<&'static str>,
+    pub help: &'static str,
+    pub inherited: bool,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct PositionalSpec {
+    pub name: &'static str,
+    pub required: bool,
+    pub repeatable: bool,
+    pub help: &'static str,
+}
+
+#[derive(Clone, Debug)]
+pub struct CommandSpec {
+    pub id: CommandId,
+    pub name: &'static str,
+    pub about: &'static str,
+    pub options: Vec<OptionSpec>,
+    pub positionals: Vec<PositionalSpec>,
+    pub subcommands: Vec<CommandSpec>,
+    pub examples: &'static [&'static str],
+    pub subcommand_required: bool,
+}
+
+const ROOT_EXAMPLES: &[&str] = &["iphone -d ABC123 sync music ~/Music --dry-run"];
+const DEVICE_EXAMPLES: &[&str] = &["iphone device"];
+const DEVICE_LIST_EXAMPLES: &[&str] = &["iphone device list"];
+const SYNC_EXAMPLES: &[&str] = &["iphone sync music ~/Music --dry-run"];
+const MUSIC_EXAMPLES: &[&str] = &[
+    "iphone -d ABC123 sync music ~/Music --dry-run",
+    "iphone -d ABC123 sync music ~/Music",
+    "iphone -d ABC123 sync music ~/Music --verify",
+    "iphone sync music ~/Music --allow-empty",
+];
+const PHOTOS_EXAMPLES: &[&str] = &["iphone sync photos"];
+const EXPORT_EXAMPLES: &[&str] = &[
+    "iphone -d ABC123 sync photos export ~/Pictures/Export --dry-run",
+    "iphone -d ABC123 sync photos export ~/Pictures/Export",
+    "iphone sync photos export ~/Pictures/Export --verify",
+];
+
+pub fn root_spec() -> CommandSpec {
+    let globals = vec![
+        flag(
+            OptionId::Help,
+            Some('h'),
+            "help",
+            "print help for this command, or the full reference at the top level",
+            true,
+        ),
+        flag(
+            OptionId::Version,
+            Some('V'),
+            "version",
+            "print the version and source revision",
+            false,
+        ),
+        value(
+            OptionId::Device,
+            Some('d'),
+            "device",
+            "UDID",
+            "target one iPhone by UDID (required when more than one is attached)",
+            true,
+        ),
+    ];
+    let inherited = inherited_options(&globals);
+    CommandSpec {
+        id: CommandId::Root,
+        name: BIN,
+        about: ABOUT,
+        options: globals,
+        positionals: Vec::new(),
+        subcommands: vec![device_spec(&inherited), sync_spec(&inherited)],
+        examples: ROOT_EXAMPLES,
+        subcommand_required: true,
+    }
+}
+
+pub const fn flag(
+    id: OptionId,
+    short: Option<char>,
+    long: &'static str,
+    help: &'static str,
+    inherited: bool,
+) -> OptionSpec {
+    OptionSpec {
+        id,
+        short,
+        long,
+        value_name: None,
+        repeatable: false,
+        default: None,
+        env: None,
+        help,
+        inherited,
+    }
+}
+
+pub const fn value(
+    id: OptionId,
+    short: Option<char>,
+    long: &'static str,
+    value_name: &'static str,
+    help: &'static str,
+    inherited: bool,
+) -> OptionSpec {
+    OptionSpec {
+        id,
+        short,
+        long,
+        value_name: Some(value_name),
+        repeatable: false,
+        default: None,
+        env: None,
+        help,
+        inherited,
+    }
+}
+
+pub const fn with_default(mut option: OptionSpec, default: &'static str) -> OptionSpec {
+    option.default = Some(default);
+    option
+}
+
+pub const fn with_env(mut option: OptionSpec, env: &'static str) -> OptionSpec {
+    option.env = Some(env);
+    option
+}
+
+pub const fn repeatable(mut option: OptionSpec) -> OptionSpec {
+    option.repeatable = true;
+    option
+}
+
+pub const fn positional(
+    name: &'static str,
+    required: bool,
+    help: &'static str,
+) -> PositionalSpec {
+    PositionalSpec {
+        name,
+        required,
+        repeatable: false,
+        help,
+    }
+}
+
+fn inherited_options(options: &[OptionSpec]) -> Vec<OptionSpec> {
+    options.iter().copied().filter(|option| option.inherited).collect()
+}
+
+fn child(
+    id: CommandId,
+    name: &'static str,
+    about: &'static str,
+    local_options: Vec<OptionSpec>,
+    positionals: Vec<PositionalSpec>,
+    subcommands: Vec<CommandSpec>,
+    examples: &'static [&'static str],
+    subcommand_required: bool,
+    inherited: &[OptionSpec],
+) -> CommandSpec {
+    let mut options = local_options;
+    options.extend_from_slice(inherited);
+    CommandSpec {
+        id,
+        name,
+        about,
+        options,
+        positionals,
+        subcommands,
+        examples,
+        subcommand_required,
+    }
+}
+
+fn device_spec(inherited: &[OptionSpec]) -> CommandSpec {
+    let nested = inherited_options(inherited);
+    child(
+        CommandId::Device,
+        "device",
+        "Show the active iPhone, or list attached phones.",
+        Vec::new(),
+        Vec::new(),
+        vec![child(
+            CommandId::DeviceList,
+            "list",
+            "List attached USB devices, names, iOS versions and pairing state.",
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            DEVICE_LIST_EXAMPLES,
+            false,
+            &nested,
+        )],
+        DEVICE_EXAMPLES,
+        false,
+        inherited,
+    )
+}
+
+fn sync_spec(inherited: &[OptionSpec]) -> CommandSpec {
+    let nested = inherited_options(inherited);
+    child(
+        CommandId::Sync,
+        "sync",
+        "Sync a media kind with the selected phone.",
+        Vec::new(),
+        Vec::new(),
+        vec![
+            child(
+                CommandId::SyncMusic,
+                "music",
+                "Make a music folder authoritative for the phone's Music app.",
+                vec![
+                    flag(
+                        OptionId::DryRun,
+                        None,
+                        "dry-run",
+                        "plan and verify without any catalogue, media or staging mutation",
+                        false,
+                    ),
+                    flag(
+                        OptionId::Verify,
+                        None,
+                        "verify",
+                        "rehash all source and phone audio before planning",
+                        false,
+                    ),
+                    flag(
+                        OptionId::AllowEmpty,
+                        None,
+                        "allow-empty",
+                        "allow an intentionally empty source to clear the phone",
+                        false,
+                    ),
+                ],
+                vec![positional(
+                    "SOURCE",
+                    true,
+                    "local music folder to mirror into the phone",
+                )],
+                Vec::new(),
+                MUSIC_EXAMPLES,
+                false,
+                &nested,
+            ),
+            photos_spec(&nested),
+        ],
+        SYNC_EXAMPLES,
+        true,
+        inherited,
+    )
+}
+
+fn photos_spec(inherited: &[OptionSpec]) -> CommandSpec {
+    let nested = inherited_options(inherited);
+    child(
+        CommandId::SyncPhotos,
+        "photos",
+        "Export photos from the selected iPhone to a local directory.",
+        Vec::new(),
+        Vec::new(),
+        vec![child(
+            CommandId::SyncPhotosExport,
+            "export",
+            "Export accessible original media from the iPhone into a local archive.",
+            vec![
+                flag(
+                    OptionId::DryRun,
+                    None,
+                    "dry-run",
+                    "print the plan without creating the destination or transferring media",
+                    false,
+                ),
+                flag(
+                    OptionId::Verify,
+                    None,
+                    "verify",
+                    "hash local and phone media before planning",
+                    false,
+                ),
+            ],
+            vec![positional(
+                "DESTINATION",
+                true,
+                "local destination directory for the archive",
+            )],
+            Vec::new(),
+            EXPORT_EXAMPLES,
+            false,
+            &nested,
+        )],
+        PHOTOS_EXAMPLES,
+        false,
+        inherited,
+    )
+}
+
+impl CommandSpec {
+    pub fn find_short(&self, short: char) -> Option<&OptionSpec> {
+        self.options.iter().find(|option| option.short == Some(short))
+    }
+
+    pub fn find_long(&self, long: &str) -> Option<&OptionSpec> {
+        self.options.iter().find(|option| option.long == long)
+    }
+
+    pub fn find_option(&self, id: OptionId) -> Option<&OptionSpec> {
+        self.options.iter().find(|option| option.id == id)
+    }
+
+    pub fn find_subcommand(&self, name: &str) -> Option<&CommandSpec> {
+        self.subcommands.iter().find(|subcommand| subcommand.name == name)
+    }
+
+    pub fn local_options(&self) -> impl Iterator<Item = &OptionSpec> {
+        self.options.iter().filter(|option| !option.inherited)
+    }
+
+    pub fn inherited_options(&self) -> impl Iterator<Item = &OptionSpec> {
+        self.options.iter().filter(|option| option.inherited)
+    }
+}
+
+pub fn walk<'a>(spec: &'a CommandSpec, out: &mut Vec<&'a CommandSpec>) {
+    out.push(spec);
+    for subcommand in &spec.subcommands {
+        walk(subcommand, out);
+    }
+}
+
+pub fn spec_for_id(root: &CommandSpec, id: CommandId) -> &CommandSpec {
+    fn find<'a>(spec: &'a CommandSpec, id: CommandId) -> Option<&'a CommandSpec> {
+        if spec.id == id {
+            return Some(spec);
+        }
+        spec.subcommands.iter().find_map(|child| find(child, id))
+    }
+    find(root, id).expect("command id is registered in the schema")
+}
+
+pub fn usage(spec: &CommandSpec, path: &[&str]) -> String {
+    let mut out = BIN.to_owned();
+    for part in path {
+        out.push(' ');
+        out.push_str(part);
+    }
+    if !spec.options.is_empty() {
+        out.push_str(" [OPTIONS]");
+    }
+    if !spec.subcommands.is_empty() {
+        out.push_str(if spec.subcommand_required {
+            " <COMMAND>"
+        } else {
+            " [COMMAND]"
+        });
+    }
+    for positional in &spec.positionals {
+        out.push(' ');
+        out.push_str(&positional_label(positional));
+    }
+    out
+}
+
+pub fn command_path(path: &[&str]) -> String {
+    std::iter::once(BIN)
+        .chain(path.iter().copied())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+pub fn option_label(option: &OptionSpec) -> String {
+    let mut out = String::new();
+    if let Some(short) = option.short {
+        out.push_str(&format!("-{short}, "));
+    }
+    out.push_str(&format!("--{}", option.long));
+    if let Some(name) = option.value_name {
+        out.push_str(&format!(" <{name}>"));
+        if option.repeatable {
+            out.push_str("...");
+        }
+    }
+    out
+}
+
+pub fn positional_label(positional: &PositionalSpec) -> String {
+    let mut out = if positional.required {
+        format!("<{}>", positional.name)
+    } else {
+        format!("[{}]", positional.name)
+    };
+    if positional.repeatable {
+        out.push_str("...");
+    }
+    out
+}

@@ -1,0 +1,396 @@
+use super::{Cli, Command, DeviceAction, SyncTarget, command, execute, help, parse, version};
+use crate::cli::command::{BIN, CommandId, CommandSpec, OptionId, OptionSpec};
+use crate::cli::error::ParseError;
+use crate::cli::parse::Invocation;
+use std::collections::BTreeSet;
+use std::ffi::OsString;
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+fn words(args: &[&str]) -> Vec<OsString> {
+    std::iter::once(BIN)
+        .chain(args.iter().copied())
+        .map(OsString::from)
+        .collect()
+}
+
+fn parse_args(args: &[&str]) -> Result<Invocation, ParseError> {
+    parse::parse(words(args))
+}
+
+fn code(args: &[&str], terminal: bool) -> ExitCode {
+    execute(words(args), terminal)
+}
+
+fn at(haystack: &str, needle: &str) -> usize {
+    haystack.find(needle).unwrap_or_else(|| panic!("missing {needle:?} in help"))
+}
+
+fn all_specs() -> Vec<CommandSpec> {
+    let root = command::root_spec();
+    let mut specs = Vec::new();
+    command::walk(&root, &mut specs);
+    specs.into_iter().cloned().collect()
+}
+
+#[test]
+fn top_level_help_has_complete_reference_in_a_fixed_order() {
+    let root = command::root_spec();
+    let text = help::render(&root, &[], false);
+    assert!(text.starts_with(
+        "Mirror local music to an iPhone and export its photos over USB\n\nUsage: iphone [OPTIONS] <COMMAND>\n\nCommon options:\n"
+    ));
+    assert!(at(&text, "Common options:") < at(&text, "Commands:"));
+    assert!(at(&text, "Commands:") < at(&text, "Examples:"));
+    assert!(at(&text, "Examples:") < at(&text, "Exit codes:"));
+    let blocks = [
+        "  device\n",
+        "      list\n",
+        "  sync\n",
+        "      music\n",
+        "      photos\n",
+        "          export\n",
+    ];
+    let mut last = 0;
+    for block in blocks {
+        let found = at(&text, block);
+        assert!(found > last, "out of order: {block:?}");
+        last = found;
+    }
+    for spelling in ["-h, --help", "-d, --device <UDID>", "--version", "--dry-run", "--verify", "--allow-empty", "<SOURCE>", "<DESTINATION>", "(required)"] {
+        assert!(text.contains(spelling), "missing {spelling:?}");
+    }
+    assert_eq!(text.matches("--device <UDID>").count(), 1, "inherited options must appear once");
+    assert!(text.contains("Usage: iphone sync photos export [OPTIONS] <DESTINATION>"));
+    assert!(!text.contains(version::FOOTER));
+    assert_eq!(help::render(&root, &[], true), format!("{text}\n{}\n", version::FOOTER));
+}
+
+fn check_pages(spec: &CommandSpec, path: &mut Vec<String>) {
+    path.push(spec.name.to_owned());
+    if spec.id != CommandId::Root {
+        let names: Vec<&str> = path.iter().map(String::as_str).collect();
+        let page = help::render(spec, &names, false);
+        assert!(page.contains(spec.about), "missing description for {}", spec.name);
+        assert!(page.contains(&format!("Usage: {}", command::usage(spec, &names))));
+        assert!(page.contains(&format!("  {}\n", spec.examples[0])));
+        assert!(page.contains("Common options:"), "{} must show inherited options", spec.name);
+        assert!(page.contains("See `iphone --help` for the complete reference."));
+        assert!(!page.contains(version::FOOTER));
+        let mut args: Vec<&str> = path[1..].iter().map(String::as_str).collect();
+        args.push("-h");
+        let expected: Vec<String> = path.iter().skip(1).cloned().collect();
+        match parse_args(&args) {
+            Ok(Invocation::Help(found)) => assert_eq!(found, expected),
+            other => panic!("{} -h did not print help: {other:?}", spec.name),
+        }
+    }
+    for child in &spec.subcommands {
+        check_pages(child, path);
+    }
+    path.pop();
+}
+
+#[test]
+fn every_command_has_a_page_and_help_before_validation() {
+    check_pages(&command::root_spec(), &mut Vec::new());
+}
+
+#[test]
+fn bare_invocation_prints_the_same_help_and_exits_zero() {
+    match parse_args(&[]) {
+        Ok(Invocation::Help(path)) => assert!(path.is_empty()),
+        other => panic!("bare invocation did not print help: {other:?}"),
+    }
+    assert!(matches!(parse_args(&["-h"]), Ok(Invocation::Help(path)) if path.is_empty()));
+    assert_eq!(code(&[], false), ExitCode::SUCCESS);
+    let generated = help::render(&command::root_spec(), &[], false);
+    assert!(generated.starts_with("Mirror local music to an iPhone and export its photos over USB"));
+}
+
+#[test]
+fn every_documented_example_parses_and_appears_in_help() {
+    let text = help::render(&command::root_spec(), &[], false);
+    for spec in all_specs() {
+        for example in spec.examples {
+            let parts: Vec<&str> = example.split_whitespace().collect();
+            assert_eq!(parts.first(), Some(&BIN));
+            let tail: Vec<&str> = parts.into_iter().skip(1).collect();
+            assert!(parse::parse(words(&tail)).is_ok(), "example failed: {example}");
+            assert!(text.contains(&format!("  {example}\n")), "example absent from help: {example}");
+        }
+    }
+}
+
+#[test]
+fn version_identifies_the_build_and_hides_the_footer_when_redirected() {
+    let plain = format!("iphone {} (git {})", env!("CARGO_PKG_VERSION"), version::GIT_SHA);
+    assert_eq!(version::line(false), plain);
+    assert_eq!(version::line(true), format!("{plain}\n{}\n", version::FOOTER).trim_end_matches('\n'));
+    assert!(version::GIT_SHA.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    assert!(!matches!(version::GIT_SHA, "unknown" | "dirty"));
+    assert!(matches!(parse_args(&["--version"]), Ok(Invocation::Version)));
+    assert!(matches!(parse_args(&["-V"]), Ok(Invocation::Version)));
+    assert!(matches!(parse_args(&["-Vh"]), Ok(Invocation::Version)));
+    assert!(matches!(parse_args(&["-hV"]), Ok(Invocation::Help(_))));
+    assert_eq!(code(&["--version"], false), ExitCode::SUCCESS);
+}
+
+#[test]
+fn command_routes_use_one_selected_device_in_either_position() {
+    let Invocation::Run(Cli { device, command }) = parse_args(&[
+        "-d", "ABC123", "sync", "music", "/Music", "--dry-run",
+    ]).expect("music parses") else {
+        panic!("expected a command");
+    };
+    assert_eq!(device.as_deref(), Some("ABC123"));
+    match command {
+        Command::Sync { target: SyncTarget::Music { source, dry_run, verify, allow_empty } } => {
+            assert_eq!(source, PathBuf::from("/Music"));
+            assert!(dry_run && !verify && !allow_empty);
+        }
+        _ => panic!("expected music sync"),
+    }
+
+    let Invocation::Run(Cli { device, command }) = parse_args(&[
+        "sync", "music", "/Music", "--verify", "--allow-empty", "-d", "ABC123",
+    ]).expect("music parses") else {
+        panic!("expected a command");
+    };
+    assert_eq!(device.as_deref(), Some("ABC123"));
+    match command {
+        Command::Sync { target: SyncTarget::Music { verify, allow_empty, .. } } => {
+            assert!(verify && allow_empty);
+        }
+        _ => panic!("expected music sync"),
+    }
+
+    let Invocation::Run(Cli { command, .. }) = parse_args(&["device"]).expect("device parses") else {
+        panic!("expected a command");
+    };
+    assert!(matches!(command, Command::Device { action: None }));
+    let Invocation::Run(Cli { command, .. }) = parse_args(&["device", "list"]).expect("list parses") else {
+        panic!("expected a command");
+    };
+    assert!(matches!(command, Command::Device { action: Some(DeviceAction::List) }));
+    let Invocation::Run(Cli { command, .. }) = parse_args(&["sync", "photos"]).expect("photos parses") else {
+        panic!("expected a command");
+    };
+    assert!(matches!(command, Command::Sync { target: SyncTarget::Photos }));
+}
+
+#[test]
+fn nested_photos_export_parses_with_its_own_flags() {
+    let Invocation::Run(Cli { device, command }) = parse_args(&[
+        "-d", "ABC123", "sync", "photos", "export", "/Pictures", "--dry-run", "--verify",
+    ]).expect("export parses") else {
+        panic!("expected a command");
+    };
+    assert_eq!(device.as_deref(), Some("ABC123"));
+    match command {
+        Command::Sync { target: SyncTarget::PhotosExport { destination, dry_run, verify } } => {
+            assert_eq!(destination, PathBuf::from("/Pictures"));
+            assert!(dry_run && verify);
+        }
+        _ => panic!("expected photos export"),
+    }
+}
+
+#[test]
+fn equals_forms_short_clusters_and_double_dash_work() {
+    let Invocation::Run(Cli { device, .. }) =
+        parse_args(&["--device=ABC123", "sync", "music", "/Music"]).expect("equals form parses")
+    else {
+        panic!("expected a command");
+    };
+    assert_eq!(device.as_deref(), Some("ABC123"));
+    let Invocation::Run(Cli { device, .. }) =
+        parse_args(&["-dABC123", "sync", "music", "/Music"]).expect("attached short value parses")
+    else {
+        panic!("expected a command");
+    };
+    assert_eq!(device.as_deref(), Some("ABC123"));
+    assert!(matches!(parse_args(&["-hd"]), Ok(Invocation::Help(_))));
+    let Invocation::Run(Cli { command, .. }) =
+        parse_args(&["sync", "music", "--", "/Music"]).expect("literal positional parses")
+    else {
+        panic!("expected a command");
+    };
+    assert!(matches!(command, Command::Sync { target: SyncTarget::Music { .. } }));
+    let Invocation::Run(Cli { command, .. }) =
+        parse_args(&["sync", "music", "--", "--dry-run"]).expect("literal after -- parses")
+    else {
+        panic!("expected a command");
+    };
+    match command {
+        Command::Sync { target: SyncTarget::Music { source, dry_run, .. } } => {
+            assert_eq!(source, PathBuf::from("--dry-run"));
+            assert!(!dry_run);
+        }
+        _ => panic!("expected music sync"),
+    }
+}
+
+#[test]
+fn usage_errors_name_the_command_and_suggest_help_with_exit_two() {
+    let cases: &[(&[&str], &str, &str)] = &[
+        (&["frobnicate"], "iphone: unrecognized command 'frobnicate'", "Usage: iphone [OPTIONS] <COMMAND>"),
+        (&["sync", "music", "/Music", "--bogus"], "iphone sync music: unexpected argument '--bogus'", "Usage: iphone sync music [OPTIONS] <SOURCE>"),
+        (&["-d"], "iphone: ", "Usage: iphone [OPTIONS] <COMMAND>"),
+        (&["-d", "A", "-d", "B", "device"], "iphone: -d, --device <UDID> cannot be used more than once", "Usage: iphone [OPTIONS] <COMMAND>"),
+        (&["device", "extra"], "iphone device: unrecognized command 'extra'", "Usage: iphone device"),
+        (&["sync", "music", "/Music", "extra"], "iphone sync music: unexpected argument 'extra'", "Usage: iphone sync music"),
+        (&["sync", "music"], "iphone sync music: missing required argument '<SOURCE>'", "Usage: iphone sync music"),
+        (&["sync"], "iphone sync: a command is required", "Usage: iphone sync"),
+        (&["sync", "photos", "export"], "iphone sync photos export: missing required argument '<DESTINATION>'", "Usage: iphone sync photos export"),
+        (&["sync", "photos", "nope"], "iphone sync photos: unrecognized command 'nope'", "Usage: iphone sync photos"),
+    ];
+    for (args, prefix, usage) in cases {
+        let error = parse_args(args).expect_err("usage error expected");
+        let text = error.to_string();
+        assert!(text.starts_with(prefix), "{args:?}: {text}");
+        assert!(text.contains(usage), "{args:?}: {text}");
+        assert!(text.contains("Try 'iphone -h' for help."), "{args:?}: {text}");
+        assert_eq!(code(args, false), ExitCode::from(2), "{args:?}");
+    }
+}
+
+#[test]
+fn unsupported_and_export_commands_are_parsed_without_touching_hardware() {
+    assert_eq!(code(&["sync", "photos"], false), ExitCode::from(2));
+    let invocation = parse_args(&["sync", "photos", "export", "/Pictures"]).unwrap();
+    assert!(matches!(
+        invocation,
+        Invocation::Run(Cli {
+            command: Command::Sync { target: SyncTarget::PhotosExport { .. } },
+            ..
+        })
+    ));
+}
+
+#[cfg(unix)]
+#[test]
+fn non_utf8_values_are_rejected_before_dispatch() {
+    use std::os::unix::ffi::OsStringExt;
+    let bad = OsString::from_vec(vec![0xff, 0xfe]);
+    let prefixes: [&[&str]; 4] = [&["-d"], &["sync", "music"], &["sync", "photos", "export"], &[]];
+    for prefix in prefixes {
+        let mut args: Vec<OsString> = words(prefix);
+        args.push(bad.clone());
+        let error = parse::parse(args).expect_err("non-UTF-8 must fail");
+        assert!(error.to_string().contains("invalid UTF-8"), "{error}");
+    }
+}
+
+#[test]
+fn metadata_is_complete_and_collision_free() {
+    let specs = all_specs();
+    let mut command_ids = BTreeSet::new();
+    let mut option_ids = BTreeSet::new();
+    for spec in &specs {
+        assert!(command_ids.insert(spec.id), "duplicate command id {:?}", spec.id);
+        assert!(!spec.about.is_empty(), "{} has no description", spec.name);
+        assert!(!spec.examples.is_empty(), "{} has no example", spec.name);
+        let mut longs = BTreeSet::new();
+        let mut shorts = BTreeSet::new();
+        let mut names = BTreeSet::new();
+        let mut positionals = BTreeSet::new();
+        for option in &spec.options {
+            assert!(longs.insert(option.long), "duplicate long option --{}", option.long);
+            if let Some(short) = option.short {
+                assert!(shorts.insert(short), "duplicate short option -{short}");
+            }
+            assert!(!option.help.is_empty(), "--{} has no help", option.long);
+            if option.value_name.is_some() {
+                assert!(option.value_name.unwrap().chars().all(|c| c.is_ascii_uppercase() || c == '_'));
+            }
+            option_ids.insert(option.id);
+        }
+        for child in &spec.subcommands {
+            assert!(names.insert(child.name), "duplicate subcommand {}", child.name);
+        }
+        for positional in &spec.positionals {
+            assert!(positionals.insert(positional.name), "duplicate positional {}", positional.name);
+            assert!(!positional.help.is_empty());
+        }
+    }
+    for id in [
+        CommandId::Root, CommandId::Device, CommandId::DeviceList, CommandId::Sync,
+        CommandId::SyncMusic, CommandId::SyncPhotos, CommandId::SyncPhotosExport,
+    ] {
+        assert!(command_ids.contains(&id), "{id:?} is missing from the schema");
+    }
+    for id in [
+        OptionId::Help, OptionId::Version, OptionId::Device, OptionId::DryRun,
+        OptionId::Verify, OptionId::AllowEmpty,
+    ] {
+        assert!(option_ids.contains(&id), "{id:?} is missing from the schema");
+    }
+}
+
+#[test]
+fn parsers_do_not_repeat_schema_spellings() {
+    let parser = include_str!("parse.rs");
+    let renderer = include_str!("help.rs");
+    for spec in all_specs() {
+        assert!(!parser.contains(&format!("\"{}\"", spec.name)), "hand-written command {}", spec.name);
+        assert!(!renderer.contains(&format!("\"{}\"", spec.name)));
+        for option in &spec.options {
+            assert!(!parser.contains(&format!("\"{}\"", option.long)), "hand-written option --{}", option.long);
+            assert!(!renderer.contains(&format!("\"{}\"", option.long)));
+            if let Some(short) = option.short {
+                assert!(!parser.contains(&format!("'-{short}'")));
+            }
+        }
+    }
+}
+
+#[test]
+fn cli_modules_have_no_glob_imports() {
+    let sources = [
+        include_str!("mod.rs"),
+        include_str!("command.rs"),
+        include_str!("error.rs"),
+        include_str!("help.rs"),
+        include_str!("parse.rs"),
+        include_str!("version.rs"),
+    ];
+    for source in sources {
+        for pattern in ["use super::*", "use crate::*", "use crate::cli::*", "lexopt::prelude::*"] {
+            assert!(!source.contains(pattern), "glob import {pattern:?}");
+        }
+    }
+}
+
+#[test]
+fn docs_match_generated_help() {
+    let docs = include_str!("../../docs/cli.md");
+    let readme = include_str!("../../README.md");
+    let generated = help::render(&command::root_spec(), &[], false);
+    assert!(docs.contains(&generated), "docs/cli.md must embed the generated help");
+    for spec in all_specs() {
+        for option in &spec.options {
+            assert!(docs.contains(option.long), "docs/cli.md omits --{}", option.long);
+        }
+        for positional in &spec.positionals {
+            assert!(docs.contains(positional.name), "docs/cli.md omits {}", positional.name);
+        }
+    }
+    assert!(readme.contains("iphone device list"));
+    assert!(readme.contains("iphone sync photos"));
+    assert!(readme.contains("sync photos export"));
+    assert!(readme.contains("--allow-empty"));
+}
+
+#[test]
+fn option_renderer_shows_defaults_env_and_repeats() {
+    let mut option: OptionSpec = command::flag(OptionId::Verify, Some('v'), "verify", "verify assets", false);
+    option = command::with_default(option, "off");
+    option = command::with_env(option, "IPHONE_VERIFY");
+    option = command::repeatable(option);
+    let line = help::option_line(&option);
+    assert!(line.contains("-v, --verify"));
+    assert!(line.contains("(repeatable)"));
+    assert!(line.contains("[default: off]"));
+    assert!(line.contains("[env: IPHONE_VERIFY]"));
+}
