@@ -1,15 +1,6 @@
 Prefix: IMS
 Next: 10
 
-### IMS-2 · P1 · --verify never verifies audio for bound tracks
-
-- **Area:** verification
-- **Where:** src/cli/command.rs:269; src/engine.rs:178-184; src/engine.rs:281; src/plan.rs:163-178; src/plan.rs:287
-- **Problem:** The CLI and README promise that --verify rehashes source and phone audio and repairs differences, but hash_unbound_phone_audio skips every track already bound in state. Even if it returned a digest for a bound track, the bound-track branch in plan::build never consults device_digests, so corrupted or replaced phone bytes still produce Keep and a false nothing-to-do result.
-- **Recommendation:** Hash every in-scope installed asset under --verify, thread those digests into the bound-track comparison, and plan a replacement when the observed phone digest differs from the source digest; treat unreadable or missing assets according to IMS-1.
-- **Fix with:** reference-parity
-- **Effort:** M
-
 ### IMS-6 · P1 · Heartbeat loss and connection stages are invisible
 
 - **Area:** diagnostics

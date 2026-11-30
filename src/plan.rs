@@ -177,8 +177,9 @@ pub(crate) fn metadata_matches(source: &SourceFile, track: &Track) -> bool {
         && source.file_size == track.file_size
 }
 
-/// `device_digests` contains host-side hashes of phone audio for tracks whose
-/// binding is missing or unverified. It lets a cold cache retain exact matches.
+/// `device_digests` holds host-side hashes of observed phone audio. Under
+/// `--verify` it covers bound tracks too, and an empty value marks a missing
+/// installed asset so the planner replaces that track.
 pub fn build(
     source: &SourceSnapshot,
     snapshot: &Snapshot,
@@ -226,7 +227,10 @@ pub fn build(
             .and_then(|id| track_by_id.get(&id).copied());
         if let Some(track) = bound {
             used_tracks.insert(track.sync_id);
-            let same_bytes = cached.is_some_and(|c| c.installed_digest.as_deref() == Some(file.digest.as_str()));
+            let same_bytes = match device_digests.get(&track.sync_id) {
+                Some(observed) => observed == &file.digest,
+                None => cached.is_some_and(|c| c.installed_digest.as_deref() == Some(file.digest.as_str())),
+            };
             if same_bytes && metadata_matches(file, track) && audio_facts_match(file, track) {
                 actions.push(Action::Keep { relative: file.relative_path.clone(), sync_id: track.sync_id });
                 counts.unchanged += 1;

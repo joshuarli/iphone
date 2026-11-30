@@ -625,7 +625,7 @@ fn sync(source: &Path, device_udid: Option<&str>, dry_run: bool, verify: bool, a
             scan.files.len(), scan.ignored, scan.cache_hits, scan.files_hashed);
 
         let device_digests = if verify || needs_cold_comparison(&scan, &device_state) {
-            hash_unbound_phone_audio(&mut afc, &snapshot, &device_state)
+            hash_installed_audio(&mut afc, &snapshot, &device_state, verify)
                 .map_err(|e| AppError::new(4, e))?
         } else {
             BTreeMap::new()
@@ -729,18 +729,28 @@ fn needs_cold_comparison(scan: &SourceSnapshot, state: &DeviceState) -> bool {
     })
 }
 
-fn hash_unbound_phone_audio(
+/// Observed digests of installed audio. With `verify`, every in-scope track is
+/// hashed, including tracks already bound in state. A bound track whose file
+/// is missing gets an empty digest so the planner replaces it.
+fn hash_installed_audio(
     afc: &mut crate::device::afc::Afc,
     snapshot: &crate::catalogue::Snapshot,
     state: &DeviceState,
+    verify: bool,
 ) -> Result<BTreeMap<u64, String>> {
     let bound: std::collections::BTreeSet<u64> = state.files.values().filter_map(|c| c.sync_id).collect();
     let mut digests = BTreeMap::new();
     for track in &snapshot.tracks {
-        if bound.contains(&track.sync_id) || track.path.is_empty() || track.file_size > MAX_AUDIO as u64 {
+        if (!verify && bound.contains(&track.sync_id))
+            || track.path.is_empty()
+            || track.file_size > MAX_AUDIO as u64
+        {
             continue;
         }
         if !afc.exists(&track.path)? {
+            if verify && bound.contains(&track.sync_id) {
+                digests.insert(track.sync_id, String::new());
+            }
             continue;
         }
         digests.insert(track.sync_id, afc.hash_file(&track.path, MAX_AUDIO)?);
@@ -1637,9 +1647,40 @@ mod tests {
         ]);
         snapshot.tracks[0].path = "iTunes_Control/Music/present.mp3".into();
         snapshot.tracks[1].path = "iTunes_Control/Music/absent.mp3".into();
-        let digests = hash_unbound_phone_audio(&mut afc, &snapshot, &DeviceState::default()).unwrap();
+        let digests = hash_installed_audio(&mut afc, &snapshot, &DeviceState::default(), false).unwrap();
         assert!(digests.contains_key(&1));
         assert!(!digests.contains_key(&2));
+        drop(afc);
+        peer.join().unwrap();
+    }
+
+    #[test]
+    fn verify_replaces_a_bound_track_with_changed_phone_bytes() {
+        let (_root, scan, _plan, mut state) = scenario();
+        let file = &scan.files[0];
+        state.pending = None;
+        let mut cached = file.to_cached();
+        cached.sync_id = Some(65540);
+        cached.permanent_path = Some("iTunes_Control/Music/F40/AAAA.mp3".into());
+        cached.installed_digest = Some(file.digest.clone());
+        state.files.insert(file.relative_path.clone(), cached);
+        let snapshot = plan::tests::sample_snapshot(vec![
+            committed_track(file, 65540, "iTunes_Control/Music/F40/AAAA.mp3".into()),
+        ]);
+
+        let (local, phone) = UnixStream::pair().unwrap();
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let peer = std::thread::spawn(move || serve_afc(phone, None, events));
+        let mut afc = Afc::new(Stream::plain(local));
+        afc.ensure_dir("iTunes_Control/Music/F40").unwrap();
+        afc.write_new("iTunes_Control/Music/F40/AAAA.mp3", b"changed phone bytes", MAX_AUDIO).unwrap();
+        let digests = hash_installed_audio(&mut afc, &snapshot, &state, true).unwrap();
+        let plan = plan::build(&scan, &snapshot, &state, &digests, false).unwrap();
+        assert!(
+            plan.actions.iter().any(|action| matches!(action, Action::Replace { old_sync_id: 65540, .. })),
+            "a bound track whose phone bytes changed must be replaced: {}",
+            plan.format()
+        );
         drop(afc);
         peer.join().unwrap();
     }

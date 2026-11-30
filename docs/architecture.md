@@ -137,6 +137,12 @@ An unchanged source digest does not excuse tag drift: the planner sends a full
 a single-file replacement so audio facts stay truthful. Playback counters and
 incidental database housekeeping are never compared.
 
+`--verify` hashes every in-scope installed audio file, including files already
+bound in state, and compares the observed digest with the source digest. A
+bound track whose phone bytes changed is replaced; a bound track whose file is
+missing is replaced as well. Without `--verify`, the cached installed digest
+still stands for bound tracks.
+
 ## Transaction
 
 Each bounded batch reserves a pending session in an atomically replaced state
