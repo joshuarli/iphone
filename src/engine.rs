@@ -215,6 +215,8 @@ fn sync(source: &Path, device_udid: Option<&str>, dry_run: bool, verify: bool, a
     }
     store.bind(&udid, &source_root.to_string_lossy(), &snapshot.identity.library_id)
         .map_err(|e| AppError::new(4, e))?;
+    device_state.source_root = source_root.to_string_lossy().into_owned();
+    device_state.library_id = snapshot.identity.library_id.clone();
 
     let mut previous_mutations = usize::MAX;
     loop {
@@ -222,8 +224,8 @@ fn sync(source: &Path, device_udid: Option<&str>, dry_run: bool, verify: bool, a
             .map_err(|e| AppError::new(4, e))?;
         let scan = source::scan(&source_root, &cached.files, verify)
             .map_err(|e| AppError::new(4, e))?;
-        println!("Scanned {} source files ({} ignored, {} cache hits, {} hashed).",
-            scan.files.len(), scan.ignored_nonaudio, scan.cache_hits, scan.files_hashed);
+        println!("Scanned {} source files ({} skipped, {} cache hits, {} hashed).",
+            scan.files.len(), scan.ignored, scan.cache_hits, scan.files_hashed);
 
         let device_digests = if verify || needs_cold_comparison(&scan, &device_state) {
             hash_unbound_phone_audio(&mut afc, &snapshot, &device_state)
@@ -239,9 +241,15 @@ fn sync(source: &Path, device_udid: Option<&str>, dry_run: bool, verify: bool, a
             return Ok(());
         }
         if !plan.has_mutations() {
-            if crate::state::settle_noop(&mut device_state, false) {
-                store.state.devices.insert(udid.clone(), device_state.clone());
-                store.commit().map_err(|e| AppError::new(5, e))?;
+            let recovered = crate::state::settle_noop(&mut device_state, false);
+            device_state.files = scan.files.iter()
+                .map(|file| (file.relative_path.clone(), file.to_cached()))
+                .collect();
+            cached.files = device_state.files.clone();
+            write_cache(&cache_path, &cached)?;
+            store.state.devices.insert(udid.clone(), device_state.clone());
+            store.commit().map_err(|e| AppError::new(5, e))?;
+            if recovered {
                 println!("Recovered the pending session: the phone already mirrors the source.");
             } else {
                 println!("Nothing to do: the phone already mirrors the source.");
@@ -626,12 +634,18 @@ fn verify_assets(afc: &mut crate::device::afc::Afc, plan: &Plan, scan: &SourceSn
 }
 
 fn initialize(device: &mut ConnectedDevice, afc: &mut crate::device::afc::Afc, state_dir: &Path) -> Result<()> {
-    let (catalog_id, user_id) = (random_id()?, random_id()?);
-    let (prefs, identity) = crate::catalogue::new_identity(catalog_id, user_id)?;
     for folder in ["iTunes_Control", "iTunes_Control/iTunes", "iTunes_Control/Sync", "iTunes_Control/Sync/Media"] {
         afc.ensure_dir(folder)?;
     }
-    afc.write_new("iTunes_Control/iTunes/iTunesPrefs", &prefs, 4096)?;
+    let prefs_path = "iTunes_Control/iTunes/iTunesPrefs";
+    let identity = if afc.exists(prefs_path)? {
+        crate::catalogue::parse_prefs(&afc.read_file(prefs_path, 4096)?)?
+    } else {
+        let (catalog_id, user_id) = (random_id()?, random_id()?);
+        let (prefs, identity) = crate::catalogue::new_identity(catalog_id, user_id)?;
+        afc.write_new(prefs_path, &prefs, 4096)?;
+        identity
+    };
     let database_pid = random_id()?;
     let playlist_pid = random_id()?;
     let operation = metadata::first_session(database_pid, playlist_pid, &device.device_info().name, SystemTime::now())?;
@@ -642,13 +656,13 @@ fn initialize(device: &mut ConnectedDevice, afc: &mut crate::device::afc::Afc, s
     session.wait_finished()?;
     let init = LibraryIdentityInit {
         library_id: identity.library_id.clone(),
-        catalog_id,
-        user_id,
+        catalog_id: identity.catalog_id,
+        user_id: identity.user_id,
         database_pid,
         playlist_pid,
     };
     let bytes = serde_json::to_vec_pretty(&init)?;
-    std::fs::write(state_dir.join("library-init.json"), bytes)?;
+    crate::state::write_atomic(&state_dir.join("library-init.json"), &bytes)?;
     Ok(())
 }
 
@@ -656,7 +670,7 @@ fn random_id() -> Result<u64> {
     let mut bytes = [0u8; 8];
     use std::io::Read;
     std::fs::File::open("/dev/random")?.read_exact(&mut bytes)?;
-    let id = u64::from_le_bytes(bytes);
+    let id = u64::from_le_bytes(bytes) & (i64::MAX as u64);
     Ok(if id == 0 { 1 } else { id })
 }
 
@@ -712,6 +726,14 @@ mod tests {
         os::unix::net::UnixStream,
         sync::{Arc, Mutex},
     };
+
+    #[test]
+    fn random_ids_fit_signed_sqlite_columns() {
+        for _ in 0..100 {
+            let id = random_id().unwrap();
+            assert!(id > 0 && id <= i64::MAX as u64);
+        }
+    }
 
     #[test]
     fn only_ios_27_is_supported() {
@@ -961,7 +983,7 @@ mod tests {
                         ("AssetID", plist::Value::String(asset_id.clone())),
                         ("Variant", dict([("AssetParts", parts.into())])),
                     ]);
-                    let manifest = dict([("Media", plist::Value::Array(vec![asset]))]);
+                    let manifest = dict([("AssetManifest", dict([("Media", plist::Value::Array(vec![asset]))]))]);
                     let _ = phone.write_all(&atc_frame(&message("AssetManifest", 2, Some(manifest))));
                     let mut finished = false;
                     loop {

@@ -11,9 +11,10 @@ The catalogue is a bounded, private copy of `MediaLibrary.sqlitedb` with its
 WAL and SHM, read only through SQLite. The Media anchor, database PID and
 primary container PID come from that copy; the library identity comes from
 `iTunesPrefs`. Rows with sync ID zero are skipped. A row whose location is not
-a local `iTunes_Control/Music/Fnnn` path is left untouched, as is a placeholder
-or non-purgeable row. A placeholder with a local Music asset is ambiguous and
-stops the sync. Incomplete rows with no location stay in scope so a later run
+a local `iTunes_Control/Music/Fnnn` path is in scope even when the phone flags
+its asset non-purgeable. Placeholder rows and non-local locations are left
+untouched. A placeholder with a local Music asset is ambiguous and stops the
+sync. Incomplete rows with no location stay in scope so a later run
 can repair or delete them.
 
 ## Planning

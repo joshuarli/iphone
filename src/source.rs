@@ -1,5 +1,6 @@
 use std::{
     collections::BTreeMap,
+    fmt,
     fs,
     io::{Cursor, Read},
     os::unix::fs::MetadataExt,
@@ -19,6 +20,17 @@ use crate::atc::metadata::{Gapless, WireFormat};
 pub const MAX_AUDIO_BYTES: u64 = 64 * 1024 * 1024;
 pub const MAX_ARTWORK_BYTES: usize = 8 * 1024 * 1024;
 const SUPPORTED: &[&str] = &["mp3", "m4a", "flac", "wav", "aiff", "aif"];
+
+#[derive(Debug)]
+struct MissingRequiredTag(&'static str);
+
+impl fmt::Display for MissingRequiredTag {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "source has no {}", self.0)
+    }
+}
+
+impl std::error::Error for MissingRequiredTag {}
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct StatKey {
@@ -171,7 +183,7 @@ impl SourceFile {
 pub struct SourceSnapshot {
     pub root: PathBuf,
     pub files: Vec<SourceFile>,
-    pub ignored_nonaudio: usize,
+    pub ignored: usize,
     pub cache_hits: usize,
     pub files_hashed: usize,
 }
@@ -195,7 +207,7 @@ pub fn scan(root: &Path, cache: &BTreeMap<String, CachedFile>, verify: bool) -> 
     walk(&canonical, &canonical, &options, &mut files, &mut ignored, &mut cache_hits, &mut files_hashed)?;
     files.sort_by(|a, b| a.relative_path.cmp(&b.relative_path));
     check_duplicate_paths(&files)?;
-    Ok(SourceSnapshot { root: canonical, files, ignored_nonaudio: ignored, cache_hits, files_hashed })
+    Ok(SourceSnapshot { root: canonical, files, ignored, cache_hits, files_hashed })
 }
 
 fn walk(
@@ -242,11 +254,19 @@ fn walk(
             view.stat = stat.clone();
             (digest, view, None)
         } else {
-            *files_hashed += 1;
             let digest = hash_file(&path)?;
-            let (view, cover) = read_tags(&path, &extension, &digest)
-                .with_context(|| format!("reading tags of {}", path.display()))?;
-            (digest, view, Some(cover))
+            match read_tags(&path, &extension, &digest) {
+                Ok((view, cover)) => {
+                    *files_hashed += 1;
+                    (digest, view, Some(cover))
+                }
+                Err(error) if error.downcast_ref::<MissingRequiredTag>().is_some() => {
+                    println!("Skipping {}: {error}", path.display());
+                    *ignored += 1;
+                    continue;
+                }
+                Err(error) => return Err(error.context(format!("reading tags of {}", path.display()))),
+            }
         };
         let format = parse_format(&metadata_view.format)?;
         let source = SourceFile {
@@ -405,9 +425,9 @@ fn read_tags(path: &Path, extension: &str, digest: &str) -> Result<(CachedFile, 
     let text = |key: &ItemKey| -> Option<String> {
         tag.and_then(|t| t.get_string(key)).map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned)
     };
-    let title = text(&ItemKey::TrackTitle).context("source has no title")?;
-    let artist = text(&ItemKey::TrackArtist).context("source has no artist")?;
-    let album = text(&ItemKey::AlbumTitle).context("source has no album")?;
+    let title = text(&ItemKey::TrackTitle).ok_or(MissingRequiredTag("title"))?;
+    let artist = text(&ItemKey::TrackArtist).ok_or(MissingRequiredTag("artist"))?;
+    let album = text(&ItemKey::AlbumTitle).ok_or(MissingRequiredTag("album"))?;
     let album_artist = text(&ItemKey::AlbumArtist).unwrap_or_else(|| artist.clone());
     let sort_title = text(&ItemKey::TrackTitleSortOrder).unwrap_or_else(|| title.clone());
     let sort_artist = text(&ItemKey::TrackArtistSortOrder).unwrap_or_else(|| artist.clone());
@@ -554,6 +574,47 @@ mod tests {
         let alac = snapshot.files.iter().find(|f| f.relative_path.ends_with("tone-alac.m4a")).unwrap();
         assert_eq!(alac.format, WireFormat::ALAC);
         assert_eq!(alac.bit_depth, 16);
+    }
+
+    #[test]
+    fn skips_files_without_required_tags() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(".work/tmp/skip-untagged")
+            .join(std::process::id().to_string());
+        fs::create_dir_all(&dir).unwrap();
+        let samples = 8000u32;
+        let mut wav = Vec::new();
+        wav.extend_from_slice(b"RIFF");
+        wav.extend_from_slice(&(36u32 + samples).to_le_bytes());
+        wav.extend_from_slice(b"WAVEfmt ");
+        wav.extend_from_slice(&16u32.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes());
+        wav.extend_from_slice(&8000u32.to_le_bytes());
+        wav.extend_from_slice(&16000u32.to_le_bytes());
+        wav.extend_from_slice(&2u16.to_le_bytes());
+        wav.extend_from_slice(&16u16.to_le_bytes());
+        wav.extend_from_slice(b"data");
+        wav.extend_from_slice(&samples.to_le_bytes());
+        wav.resize(wav.len() + samples as usize, 0);
+        fs::write(dir.join("untagged.wav"), &wav).unwrap();
+
+        let snapshot = scan(&dir, &BTreeMap::new(), false).unwrap();
+        assert!(snapshot.files.is_empty());
+        assert_eq!(snapshot.ignored, 1);
+        assert_eq!(snapshot.files_hashed, 0);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn malformed_audio_still_fails_the_scan() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(".work/tmp/skip-malformed")
+            .join(std::process::id().to_string());
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("bad.wav"), b"not a wav").unwrap();
+        assert!(scan(&dir, &BTreeMap::new(), false).is_err());
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

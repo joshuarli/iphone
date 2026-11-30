@@ -58,15 +58,18 @@ lock serialize runs of this tool; they do not prove Finder is absent.
 ## Supported content
 
 MP3, unprotected M4A (AAC or ALAC), FLAC, WAV and AIFF are read. An unsupported
-or unreadable file causes a path-specific error before any mutation. Source
-bytes are preserved: no decoding, transcoding, normalization, tag rewriting or
-equivalence matching. A retag may cause one retransferred file.
+or unreadable file causes a path-specific error before any mutation; a file
+missing a required tag is skipped with a path-specific message and treated as
+absent from the source. Source bytes are preserved: no decoding, transcoding,
+normalization, tag rewriting or equivalence matching. A retag may cause one
+retransferred file.
 
 Embedded artwork is kept. JPEG passes through; PNG is converted to JPEG. MP3
 gapless fields are omitted when trim is unknown; padding is never fabricated.
 There are no playlists, play counts or ratings, and no bidirectional import.
-Cloud, subscription, purchase and placeholder rows are left untouched; an
-ambiguous row stops the sync instead of guessing.
+Cloud, subscription, purchase and placeholder rows are left untouched; local
+Music assets flagged non-purgeable are managed like other synced tracks. An
+ambiguous placeholder row stops the sync instead of guessing.
 
 ## Limit and help
 

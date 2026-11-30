@@ -172,7 +172,7 @@ pub(crate) fn metadata_matches(source: &SourceFile, track: &Track) -> bool {
         && source.year.unwrap_or(0) == track.year
         && source.track.unwrap_or(0) == track.track_number
         && source.track_total.unwrap_or(0) == track.track_count
-        && source.disc.unwrap_or(0) == track.disc_number
+        && source.disc.map_or(matches!(track.disc_number, 0 | 1), |disc| disc == track.disc_number)
         && source.disc_total.unwrap_or(0) == track.disc_count
         && source.file_size == track.file_size
 }
@@ -400,6 +400,16 @@ pub(crate) mod tests {
     use super::*;
 
     #[test]
+    fn missing_disc_number_matches_phone_default() {
+        let source = file("song.mp3", "digest");
+        for disc_number in [0, 1] {
+            let mut observed = sample_track(1);
+            observed.disc_number = disc_number;
+            assert!(metadata_matches(&source, &observed));
+        }
+    }
+
+    #[test]
     fn leaf_names_are_stable_and_safe() {
         assert_eq!(leaf(1, "m4a").len(), 8);
         assert!(leaf(1, "m4a").chars().all(|c| c.is_ascii_alphanumeric() || c == '.'));
@@ -456,7 +466,7 @@ pub(crate) mod tests {
 
     fn scan(files: Vec<SourceFile>) -> SourceSnapshot {
         SourceSnapshot {
-            root: PathBuf::from("/music"), files, ignored_nonaudio: 0, cache_hits: 0, files_hashed: 0,
+            root: PathBuf::from("/music"), files, ignored: 0, cache_hits: 0, files_hashed: 0,
         }
     }
 

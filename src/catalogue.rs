@@ -182,7 +182,6 @@ impl Catalogue {
             })
             .optional()?
             .unwrap_or((0, 0));
-        ensure!(database_pid >= 0 && primary_container_pid >= 0, "negative catalog identity");
         let media_anchor: String = connection
             .query_row(
                 "SELECT value FROM _MLDatabaseProperties WHERE key='MLSyncClientSyncAnchor'",
@@ -310,12 +309,15 @@ fn classify_row(
         None => bail!("track {sync_id} has a leaf path but no base location"),
         Some(_) => None,
     };
-    if placeholder || non_purgeable {
+    if placeholder {
         ensure!(
             path.as_deref().is_none_or(str::is_empty),
-            "track {sync_id} has a local Music asset but is flagged placeholder or non-purgeable; refusing to classify it"
+            "track {sync_id} has a local Music asset ({}) but is flagged placeholder; refusing to classify it", path.as_deref().unwrap_or("<none>")
         );
-        return Ok(RowScope::OutOfScope(if placeholder { "placeholder" } else { "non-purgeable asset" }));
+        return Ok(RowScope::OutOfScope("placeholder"));
+    }
+    if non_purgeable && path.as_deref().is_none_or(str::is_empty) {
+        return Ok(RowScope::OutOfScope("non-purgeable asset"));
     }
     match path {
         Some(path) => Ok(RowScope::Local(path)),
@@ -335,7 +337,7 @@ fn music_path(base: &str, leaf: &str) -> Result<String> {
     );
     let bucket = parts[2].as_bytes();
     ensure!(
-        bucket.len() == 3 && bucket[0] == b'F' && bucket[1..].iter().all(u8::is_ascii_digit),
+        (3..=4).contains(&bucket.len()) && bucket[0] == b'F' && bucket[1..].iter().all(u8::is_ascii_digit),
         "unsupported Music bucket {base}"
     );
     ensure!(
@@ -374,6 +376,7 @@ mod tests {
     #[test]
     fn rejects_unsupported_media_roots() {
         assert!(music_path("iTunes_Control/Music/F39", "ABCD.m4a").is_ok());
+        assert!(music_path("iTunes_Control/Music/F600", "ABCD.m4a").is_ok());
         assert!(music_path("iTunes_Control/Other/F39", "ABCD.m4a").is_err());
         assert!(music_path("iTunes_Control/Music/F39", "../evil").is_err());
     }
@@ -400,12 +403,15 @@ mod tests {
             classify_row(5, None, "", false, true).unwrap(),
             RowScope::OutOfScope("non-purgeable asset")
         ));
+        assert!(matches!(
+            classify_row(5, Some("iTunes_Control/Music/F01"), "ABCD.mp3", false, true).unwrap(),
+            RowScope::Local(path) if path == "iTunes_Control/Music/F01/ABCD.mp3"
+        ));
     }
 
     #[test]
     fn refuses_ambiguous_placeholder_with_a_local_asset() {
         assert!(classify_row(5, Some("iTunes_Control/Music/F01"), "ABCD.mp3", true, false).is_err());
-        assert!(classify_row(5, Some("iTunes_Control/Music/F01"), "ABCD.mp3", false, true).is_err());
         assert!(classify_row(5, None, "song.mp3", false, false).is_err());
     }
 }

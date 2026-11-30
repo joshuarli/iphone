@@ -119,6 +119,7 @@ impl Afc {
     pub fn list_dir(&mut self, path: &str) -> Result<Vec<String>> {
         let response = self.call(3, path.as_bytes(), &[])?;
         Ok(split_nul(&response.payload)
+            .filter(|name| *name != "." && *name != "..")
             .map(str::to_owned)
             .collect())
     }
@@ -421,6 +422,15 @@ mod tests {
         }
         let mut afc = Afc::new(Stream::plain(local));
         assert_eq!(afc.read_file("Airlock/Media/1.m4a", 1024).unwrap(), b"audio bytes");
+    }
+
+    #[test]
+    fn list_dir_excludes_dot_entries() {
+        use std::io::Write;
+        let (local, mut phone) = std::os::unix::net::UnixStream::pair().unwrap();
+        phone.write_all(&frame(0, 3, &[], b".\0..\0track.m4a\0")).unwrap();
+        let mut afc = Afc::new(Stream::plain(local));
+        assert_eq!(afc.list_dir("x").unwrap(), vec!["track.m4a"]);
     }
 
     #[test]

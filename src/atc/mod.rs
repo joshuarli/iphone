@@ -325,7 +325,7 @@ impl Session {
         afc.ensure_dir("iTunes_Control/Sync")?;
         afc.ensure_dir("iTunes_Control/Sync/Media")?;
         let names = afc.list_dir("iTunes_Control/Sync/Media")?;
-        ensure!(names.is_empty(), "iTunes_Control/Sync/Media is not empty; refuse to overwrite another session");
+        ensure!(names.is_empty(), "iTunes_Control/Sync/Media is not empty ({names:?}); refuse to overwrite another session");
         let signature = self.signer.sign(operation)?;
         afc.write_new(METADATA_PATH, operation, 4 * 1024 * 1024)?;
         afc.write_new(SIGNATURE_PATH, &signature, 21)?;
@@ -358,7 +358,7 @@ impl Session {
                 }
                 "SyncFailed" => bail!("the phone rejected the sync: {}", describe_failure(&value)),
                 "AssetManifest" => {
-                    let media = value_path(&value, &["Params", "Media"])?
+                    let media = value_path(&value, &["Params", "AssetManifest", "Media"])?
                         .as_array()
                         .context("AssetManifest.Media is not an array")?;
                     let mut requests = Vec::new();
@@ -369,7 +369,7 @@ impl Session {
                         let parts = value_path_from(asset, &["Variant", "AssetParts"])?
                             .as_unsigned_integer()
                             .context("missing AssetParts")?;
-                        ensure!(parts & (PART_AUDIO | PART_ARTWORK) != 0, "unsupported asset request parts {parts}");
+                        ensure!(parts & (PART_AUDIO | PART_ARTWORK | PART_GENIUS) != 0, "unsupported asset request parts {parts}");
                         requests.push(AssetRequest { asset_id: id, parts });
                     }
                     self.assets = requests.clone();
@@ -581,12 +581,24 @@ mod tests {
             phone.write_all(&frame(&phone_message("ReadyForSync", 2, Some(Value::Dictionary(ready))))).unwrap();
             let finished = read_frame(&mut phone);
             assert_eq!(finished.as_dictionary().unwrap()["Command"].as_string(), Some("FinishedSyncingMetadata"));
-            phone.write_all(&frame(&phone_message("SyncFinished", 2, None))).unwrap();
+            let asset = Value::Dictionary(dictionary([
+                ("AssetID", "65584".into()),
+                ("AssetType", "Music".into()),
+                ("Variant", Value::Dictionary(dictionary([("AssetParts", 3u64.into())]))),
+            ]));
+            let manifest = dictionary([(
+                "AssetManifest",
+                Value::Dictionary(dictionary([("Media", Value::Array(vec![asset]))])),
+            )]);
+            phone.write_all(&frame(&phone_message("AssetManifest", 2, Some(Value::Dictionary(manifest))))).unwrap();
         });
         let mut session = client.connect("0123456789ABCDEF", "test-host", 7).unwrap();
         assert_eq!(session.media_anchor(), 7);
         session.finish_metadata().unwrap();
-        assert!(session.wait_manifest().unwrap().is_none());
+        let requests = session.wait_manifest().unwrap().unwrap();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].asset_id, "65584");
+        assert_eq!(requests[0].parts, PART_AUDIO | PART_ARTWORK);
         thread.join().unwrap();
     }
 
