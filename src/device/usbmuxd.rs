@@ -72,7 +72,7 @@ impl Usbmuxd {
     pub fn list_devices(&mut self) -> Result<Vec<Device>> {
         let mut request = Dictionary::new();
         request.insert("MessageType".into(), "ListDevices".into());
-        request.insert("ClientVersionString".into(), "imusic-sync".into());
+        request.insert("ClientVersionString".into(), "iphone".into());
         request.insert("kLibUSBMuxVersion".into(), 3u64.into());
         let response = self.exchange(request)?;
         let list = response

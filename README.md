@@ -1,4 +1,4 @@
-# imusic-sync
+# iphone
 
 One-way mirroring of a local music folder into the native iPhone **Music** app
 over USB. One folder on the Mac is authoritative: new albums are added, changed
@@ -18,10 +18,10 @@ Requires macOS and a paired iPhone. Build from source with
 ## Run it
 
 ```sh
-imusic-sync devices
-imusic-sync sync "$HOME/Music" --device <UDID> --dry-run
-imusic-sync sync "$HOME/Music" --device <UDID>
-imusic-sync sync "$HOME/Music" --device <UDID> --verify
+iphone devices
+iphone sync "$HOME/Music" --device <UDID> --dry-run
+iphone sync "$HOME/Music" --device <UDID>
+iphone sync "$HOME/Music" --device <UDID> --verify
 ```
 
 `devices` lists attached USB devices, names, iOS versions and pairing state.
@@ -41,7 +41,7 @@ bytes, and progress per bounded batch. Exit codes: `0` success or no-op, `1`
 I/O or internal error, `3` device or pairing error, `4` source, preflight or
 catalogue error, `5` mutation error.
 
-State lives in `~/Library/Application Support/imusic-sync` with mode `0700` for
+State lives in `~/Library/Application Support/iphone` with mode `0700` for
 the directory and `0600` for `state.json`. Scoping is to the stable UDID,
 library identity and source root. A per-UDID process lock and a narrow AFC sync
 lock serialize runs of this tool; they do not prove Finder is absent.

@@ -56,7 +56,7 @@ impl ConnectedDevice {
             ensure!(paired == &selected.udid, "pair record UDID disagrees with the attached device");
         }
         let stream = mux.connect_to_service(selected.device_id, lockdown::LOCKDOWN_PORT)?;
-        let mut lockdown = Lockdown::connect(stream, "imusic-sync");
+        let mut lockdown = Lockdown::connect(stream, "iphone");
         let info = lockdown.read_info()?;
         ensure!(info.udid == selected.udid, "lockdown UDID changed during discovery");
         lockdown.start_session(&record)?;

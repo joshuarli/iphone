@@ -1,4 +1,4 @@
-# imusic-sync
+# iphone
 
 One-way USB mirroring of a Mac music folder into an iPhone's native Music app.
 See [README.md](README.md) for use.

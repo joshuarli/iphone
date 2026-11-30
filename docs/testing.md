@@ -23,7 +23,7 @@ To qualify on hardware:
 1. Record Mac model, architecture and macOS version, iPhone model and iOS
    version, and the source formats.
 2. Pair the phone with this Mac, unlock it and choose **Trust**.
-3. Run `imusic-sync devices`; confirm the UDID and pairing state.
+3. Run `iphone devices`; confirm the UDID and pairing state.
 4. Run `sync <small-test-folder> --device <UDID> --dry-run`; confirm counts and
    that no staging directory is created.
 5. Run the real sync against a designated test phone. In stock Music verify

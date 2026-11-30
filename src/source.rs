@@ -606,7 +606,7 @@ mod tests {
 
     #[test]
     fn refuses_audio_past_the_upload_limit() {
-        let root = std::env::temp_dir().join(format!("imusic-sync-size-test-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("iphone-size-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
         fs::File::create(root.join("big.mp3")).unwrap().set_len(64 * 1024 * 1024 + 1).unwrap();
@@ -632,7 +632,7 @@ mod tests {
 
     #[test]
     fn refuses_symlinks_outside_the_source_root() {
-        let root = std::env::temp_dir().join(format!("imusic-sync-symlink-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("iphone-symlink-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("music")).unwrap();
         fs::write(root.join("outside.mp3"), b"not audio").unwrap();

@@ -1,9 +1,8 @@
 [package]
-name = "imusic-sync"
+name = "iphone"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.89"
-license = "MIT"
 description = "One-way mirroring of a local music folder into the iPhone Music app"
 
 [dependencies]

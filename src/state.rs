@@ -131,11 +131,11 @@ pub fn settle_noop(state: &mut DeviceState, plan_has_mutations: bool) -> bool {
 
 pub fn application_support() -> Result<PathBuf> {
     let home = std::env::var("HOME").context("HOME is not set")?;
-    Ok(Path::new(&home).join("Library/Application Support/imusic-sync"))
+    Ok(Path::new(&home).join("Library/Application Support/iphone"))
 }
 
 pub fn lock_path(root: &Path) -> PathBuf {
-    root.join("imusic-sync.lock")
+    root.join("iphone.lock")
 }
 
 /// A per-UDID process lock represented by a dedicated lock file. It prevents
@@ -157,7 +157,7 @@ impl ProcessLock {
             .open(path)?;
         let result = unsafe { libc::flock(std::os::fd::AsRawFd::as_raw_fd(&file), libc::LOCK_EX | libc::LOCK_NB) };
         if result != 0 {
-            bail!("another imusic-sync process holds the lock for this device");
+            bail!("another iphone process holds the lock for this device");
         }
         Ok(Self { file })
     }
@@ -189,7 +189,7 @@ mod tests {
 
     #[test]
     fn commit_is_atomic_and_private() {
-        let root = std::env::temp_dir().join(format!("imusic-sync-state-test-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("iphone-state-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let path = root.join("state.json");
         let mut store = Store::open(path.clone()).unwrap();

@@ -10,7 +10,7 @@ fn main() {
     match engine::run() {
         Ok(()) => {}
         Err(error) => {
-            eprintln!("imusic-sync: {error}");
+            eprintln!("iphone: {error}");
             std::process::exit(error.code);
         }
     }

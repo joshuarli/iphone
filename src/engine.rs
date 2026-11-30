@@ -52,7 +52,7 @@ impl From<anyhow::Error> for AppError {
 }
 
 #[derive(Parser)]
-#[command(name = "imusic-sync", version, about = "Mirror one music folder into an iPhone's Music app")]
+#[command(name = "iphone", version, about = "Mirror one music folder into an iPhone's Music app")]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -98,7 +98,7 @@ fn devices() -> Result<()> {
         if let Ok(fresh) = Usbmuxd::connect()
             && let Ok(stream) = fresh.connect_to_service(device.device_id, 62078)
         {
-            let mut lockdown = Lockdown::connect(stream, "imusic-sync");
+            let mut lockdown = Lockdown::connect(stream, "iphone");
             if let Ok(info) = lockdown.read_info() {
                 print!("\t{}\tiOS {}\t{}", info.name, info.ios, info.udid);
             }
@@ -660,7 +660,7 @@ mod tests {
         fn new(tag: &str) -> Self {
             static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
             let nonce = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let path = std::env::temp_dir().join(format!("imusic-sync-fault-{tag}-{}-{nonce}", std::process::id()));
+            let path = std::env::temp_dir().join(format!("iphone-fault-{tag}-{}-{nonce}", std::process::id()));
             let _ = std::fs::remove_dir_all(&path);
             std::fs::create_dir_all(&path).unwrap();
             Self(path)
