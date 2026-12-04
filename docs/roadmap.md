@@ -374,7 +374,4 @@ I would use USB for those qualification runs. Wi-Fi's current AFC failures are d
 
 ## Later
 
-- IMS-1 (P1) — make interrupted asset uploads converge on the next sync; design in `docs/rfc/IMS-1-interrupted-asset-recovery.md`.
-- IMS-2 (P1) — verify audio for bound tracks under `--verify` and repair replaced phone bytes.
-- IMS-3 (P4) — qualify a native Mac → iPhone Photos push protocol before any write.
 - Photos wallpaper, Home-screen icon layout writes, and live screen mirroring — after the corresponding read paths have readback evidence.
