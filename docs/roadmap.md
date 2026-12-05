@@ -237,7 +237,7 @@ supplies the service port.
 
 - AFC exposes `/PhotoData/Photos.sqlite` alongside `/DCIM`; this is used by `iOS-Photo-Exporter` and `DCIMDock` on real devices and does not require a backup or jailbreak.
 - `osxphotos sync --import Photos.sqlite --set favorite,albums` documents the same metadata schema from an iMazing-copied database; iMazing and osxphotos are not installed here and were not added as dependencies.
-- macOS Photos scripting dictionary (`sdef /System/Applications/Photos.app`) exposes `import`, `make new album`, `add`, and a writable `favorite` property on media items.
+- macOS Photos scripting dictionary (`sdef /System/Applications/Photos.app`) exposes `import`, album creation through its `make` command, `add`, and a writable `favorite` property on media items.
 
 ## Review, 2026-11-29
 
