@@ -4,9 +4,9 @@ Next: 10
 ### IMS-8 · P2 · CoreDevice control over paired network Lockdown is unproven
 
 - **Area:** CoreDevice
-- **Where:** src/coredevice/mod.rs:19-43; src/coredevice/tunnel.rs
+- **Where:** src/device/mod.rs:166-191,219-221; src/coredevice/mod.rs:23-37; src/coredevice/tunnel.rs
 - **Problem:** CoreDevice over LAN is partly qualified: with the phone unlocked, `iphone -d <UDID> device` and `coredevice probe --json` succeed over direct Wi-Fi Lockdown and the tunnel opens. The required settings read and screenshot fail because `settings get developer-mode` returns false and RSD does not advertise com.apple.coredevice.configuration or com.apple.coredevice.screencaptureservice. The previously recorded TCP timeout is resolved.
-- **Recommendation:** Open CoreDeviceProxy through the repaired paired LAN Lockdown and keep its heartbeat for the tunnel lifetime. Acceptance: a settings read and screenshot succeed over Wi-Fi. Unblock by enabling Developer Mode on 00008101-000D501E22D8001E and mounting its personalized developer image with Xcode, then rerunning settings get appearance and screenshot.
+- **Recommendation:** Requalify CoreDevice control over Wi-Fi after enabling Developer Mode on 00008101-000D501E22D8001E and mounting its personalized developer image with Xcode. Acceptance: `settings get appearance` and `screenshot` succeed over Wi-Fi. The paired Lockdown, CoreDeviceProxy tunnel and network heartbeat paths are implemented; the remaining blocker is device qualification.
 - **Fix with:** reference-parity
 - **Effort:** M
 
