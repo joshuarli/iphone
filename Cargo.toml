@@ -21,7 +21,7 @@ mio = { version = "=1.2.4", features = ["os-poll", "net"] }
 plist = "1.8"
 png = { version = "=0.18.1", default-features = false }
 ring = "0.17"
-rusqlite = { version = "=0.40.2", default-features = false, features = ["hooks", "limits", "modern_sqlite"] }
+rusqlite = { version = "=0.44.0", default-features = false, features = ["hooks", "limits", "modern_sqlite"] }
 rustls = { version = "0.23", default-features = false, features = ["std", "tls12", "ring"] }
 rustls-pki-types = "1"
 serde = { version = "1", features = ["derive"] }
