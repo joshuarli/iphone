@@ -1,4 +1,4 @@
 [toolchain]
 channel = "nightly-2026-11-09"
 
-components = ["rust-src", "clippy"]
+components = ["rust-src"]
