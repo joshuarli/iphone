@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
     #[cfg(test)]
     use std::path::PathBuf;
 
@@ -98,12 +98,12 @@ impl Plan {
 
 pub struct IdAllocator {
     next: u64,
-    used: BTreeSet<u64>,
+    used: HashSet<u64>,
 }
 
 impl IdAllocator {
     pub fn new(tracks: &[Track]) -> Self {
-        let used: BTreeSet<u64> = tracks.iter().flat_map(|t| [t.sync_id, t.album_sync_id, t.artist_sync_id])
+        let used: HashSet<u64> = tracks.iter().flat_map(|t| [t.sync_id, t.album_sync_id, t.artist_sync_id])
             .filter(|id| *id != 0).collect();
         let next = used.iter().copied().max().unwrap_or(0).saturating_add(1).max(0x1_0000);
         Self { next, used }
@@ -132,7 +132,7 @@ fn leaf(sync_id: u64, extension: &str) -> String {
 }
 
 pub struct PathAllocator {
-    existing: BTreeSet<String>,
+    existing: HashSet<String>,
 }
 
 impl PathAllocator {
@@ -193,16 +193,16 @@ pub fn build(
     let mut counts = Counts::default();
     let mut ids = IdAllocator::new(&snapshot.tracks);
     let mut paths = PathAllocator::new(&snapshot.tracks);
-    let mut used_tracks: BTreeSet<u64> = BTreeSet::new();
-    let mut album_ids: BTreeMap<String, u64> = BTreeMap::new();
-    let mut artist_ids: BTreeMap<String, u64> = BTreeMap::new();
+    let mut used_tracks: HashSet<u64> = HashSet::new();
+    let mut album_ids: HashMap<String, u64> = HashMap::new();
+    let mut artist_ids: HashMap<String, u64> = HashMap::new();
     for track in &snapshot.tracks {
         album_ids.insert(album_key(track), track.album_sync_id);
         artist_ids.insert(normal(&track.album_artist), track.artist_sync_id);
     }
 
-    let track_by_id: BTreeMap<u64, &Track> = snapshot.tracks.iter().map(|t| (t.sync_id, t)).collect();
-    let mut bound_tracks: BTreeSet<u64> = BTreeSet::new();
+    let track_by_id: HashMap<u64, &Track> = snapshot.tracks.iter().map(|t| (t.sync_id, t)).collect();
+    let mut bound_tracks: HashSet<u64> = HashSet::new();
     for cached in device_state.files.values() {
         if let Some(id) = cached.sync_id {
             ensure!(bound_tracks.insert(id), "state binds device track {id} twice");
@@ -210,12 +210,12 @@ pub fn build(
     }
 
     // Digests are mapped to occurrences, never collapsed into one source entry.
-    let mut digest_occurrences: BTreeMap<&str, Vec<&SourceFile>> = BTreeMap::new();
+    let mut digest_occurrences: HashMap<&str, Vec<&SourceFile>> = HashMap::new();
     for file in &source.files {
         digest_occurrences.entry(&file.digest).or_default().push(file);
     }
-    let source_paths: BTreeSet<&str> = source.files.iter().map(|file| file.relative_path.as_str()).collect();
-    let rename_by_digest: BTreeMap<&str, u64> = device_state.files.iter()
+    let source_paths: HashSet<&str> = source.files.iter().map(|file| file.relative_path.as_str()).collect();
+    let rename_by_digest: HashMap<&str, u64> = device_state.files.iter()
         .filter(|(path, _)| !source_paths.contains(path.as_str()))
         .filter_map(|(_, cached)| Some((cached.installed_digest.as_deref()?, cached.sync_id?)))
         .collect();
@@ -343,8 +343,8 @@ fn album_key(track: &Track) -> String {
 
 fn allocate_group_ids(
     file: &SourceFile,
-    albums: &mut BTreeMap<String, u64>,
-    artists: &mut BTreeMap<String, u64>,
+    albums: &mut HashMap<String, u64>,
+    artists: &mut HashMap<String, u64>,
     ids: &mut IdAllocator,
 ) -> (u64, u64) {
     let album_key = format!("{}\u{0}{}", normal(&file.album), normal(&file.album_artist));
@@ -529,6 +529,25 @@ pub(crate) mod tests {
         let plan = build(&source, &snapshot(vec![track(20, 21, 22)]), &state(cached), &BTreeMap::new(), false).unwrap();
         assert!(plan.actions.iter().any(|action| matches!(action, Action::Keep { relative, sync_id: 20 } if relative == "new.mp3")));
         assert!(!plan.actions.iter().any(|action| matches!(action, Action::Insert { .. } | Action::Remove { .. })));
+    }
+
+    #[test]
+    fn duplicate_cached_digests_select_last_path_in_sorted_state() {
+        let source = scan(vec![file("new.mp3", "aaa")]);
+        let mut cached = BTreeMap::new();
+        for (path, id) in [("z-old.mp3", 30), ("a-old.mp3", 20)] {
+            let mut entry = source.files[0].to_cached();
+            entry.relative_path = path.into();
+            entry.sync_id = Some(id);
+            entry.installed_digest = Some("aaa".into());
+            cached.insert(path.into(), entry);
+        }
+        let snapshot = snapshot(vec![track(20, 21, 22), track(30, 31, 32)]);
+        for _ in 0..8 {
+            let plan = build(&source, &snapshot, &state(cached.clone()), &BTreeMap::new(), false).unwrap();
+            assert!(matches!(&plan.actions[0], Action::Keep { relative, sync_id: 30 } if relative == "new.mp3"));
+            assert!(matches!(&plan.actions[1], Action::Remove { sync_id: 20, .. }));
+        }
     }
 
     #[test]

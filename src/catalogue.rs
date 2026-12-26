@@ -1,5 +1,5 @@
 use std::{
-    collections::BTreeSet,
+    collections::HashSet,
     fs,
     os::unix::fs::{DirBuilderExt, PermissionsExt},
     path::{Path, PathBuf},
@@ -218,7 +218,7 @@ impl Catalogue {
                 disc_number, disc_count, year, duration, file_size, base, leaf, placeholder,
                 non_purgeable, album_sync_id, artist_sync_id))
         })?;
-        let mut seen = BTreeSet::new();
+        let mut seen = HashSet::new();
         for row in rows {
             let row = row?;
             ensure!(tracks.len() < MAX_ROWS, "catalog row bound exceeded");

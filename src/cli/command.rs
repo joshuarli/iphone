@@ -13,7 +13,7 @@ Ctrl-C stops after the current operation; a second Ctrl-C forces exit. The
 shell reports 130 for SIGINT or 143 for SIGTERM. Saved files are kept; rerun
 resumes.";
 
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum CommandId {
     #[default]
     Root,
@@ -48,7 +48,7 @@ pub enum CommandId {
     SyncPhotosPull,
 }
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum OptionId {
     Help,
     Version,

@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, os::unix::fs::MetadataExt, path::{Path, PathBuf}};
+use std::{collections::{HashMap, HashSet}, os::unix::fs::MetadataExt, path::{Path, PathBuf}};
 
 use anyhow::{Context, Result, ensure};
 use sha2::Digest;
@@ -117,7 +117,7 @@ pub fn build<S: ReadOnlySource>(
 ) -> Result<Plan> {
     let mut plan = Plan::default();
     let exported = state.device(udid).map(|device| &device.resources);
-    let mut keys: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    let mut keys: HashMap<String, Vec<usize>> = HashMap::new();
     for (index, resource) in enumeration.resources.iter().enumerate() {
         let base = match local_relative(&resource.relative) {
             Ok(base) => base,
@@ -133,7 +133,7 @@ pub fn build<S: ReadOnlySource>(
         };
         keys.entry(collision_key(&base)).or_default().push(index);
     }
-    let colliding: std::collections::BTreeSet<usize> = keys.into_values()
+    let colliding: HashSet<usize> = keys.into_values()
         .filter(|indices| indices.len() > 1)
         .flatten()
         .collect();

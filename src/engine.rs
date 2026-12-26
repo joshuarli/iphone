@@ -1,5 +1,5 @@
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap, HashSet},
     fmt,
     path::Path,
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -738,7 +738,7 @@ fn hash_installed_audio(
     state: &DeviceState,
     verify: bool,
 ) -> Result<BTreeMap<u64, String>> {
-    let bound: std::collections::BTreeSet<u64> = state.files.values().filter_map(|c| c.sync_id).collect();
+    let bound: HashSet<u64> = state.files.values().filter_map(|c| c.sync_id).collect();
     let mut digests = BTreeMap::new();
     for track in &snapshot.tracks {
         if (!verify && bound.contains(&track.sync_id))
@@ -759,7 +759,7 @@ fn hash_installed_audio(
 }
 
 fn build_operation(identity: CatalogIdentity, timestamp: SystemTime, plan: &Plan, scan: &SourceSnapshot) -> Result<Vec<u8>> {
-    let files: BTreeMap<&str, &SourceFile> = scan.files.iter().map(|f| (f.relative_path.as_str(), f)).collect();
+    let files: HashMap<&str, &SourceFile> = scan.files.iter().map(|f| (f.relative_path.as_str(), f)).collect();
     let mut deletes = Vec::new();
     let mut repairs: Vec<(u64, crate::atc::metadata::TrackWire<'_>)> = Vec::new();
     let mut inserts = Vec::new();
@@ -883,7 +883,7 @@ fn apply_with_stream(
         afc.ensure_dir("Airlock")?;
         afc.ensure_dir("Airlock/Media")?;
         afc.ensure_dir("Airlock/Media/Artwork")?;
-        let by_id: BTreeMap<u64, &SourceFile> = plan.actions.iter().filter_map(|action| match action {
+        let by_id: HashMap<u64, &SourceFile> = plan.actions.iter().filter_map(|action| match action {
             Action::Insert { relative, sync_id, .. } | Action::Replace { relative, sync_id, .. } => {
                 scan.files.iter().find(|f| &f.relative_path == relative).map(|f| (*sync_id, f))
             }
@@ -1015,8 +1015,8 @@ fn observe_convergence(
 }
 
 fn verify_catalogue(observed: &Snapshot, plan: &Plan, scan: &SourceSnapshot) -> Result<()> {
-    let tracks: BTreeMap<u64, &Track> = observed.tracks.iter().map(|track| (track.sync_id, track)).collect();
-    let files: BTreeMap<&str, &SourceFile> = scan.files.iter().map(|file| (file.relative_path.as_str(), file)).collect();
+    let tracks: HashMap<u64, &Track> = observed.tracks.iter().map(|track| (track.sync_id, track)).collect();
+    let files: HashMap<&str, &SourceFile> = scan.files.iter().map(|file| (file.relative_path.as_str(), file)).collect();
     for action in &plan.actions {
         match action {
             Action::Insert { relative, sync_id, path, .. }
@@ -1043,7 +1043,7 @@ fn verify_catalogue(observed: &Snapshot, plan: &Plan, scan: &SourceSnapshot) -> 
 }
 
 fn verify_assets(afc: &mut crate::device::afc::Afc, plan: &Plan, scan: &SourceSnapshot) -> Result<()> {
-    let files: BTreeMap<&str, &SourceFile> = scan.files.iter().map(|file| (file.relative_path.as_str(), file)).collect();
+    let files: HashMap<&str, &SourceFile> = scan.files.iter().map(|file| (file.relative_path.as_str(), file)).collect();
     for action in &plan.actions {
         if let Action::Insert { relative, path, .. } | Action::Replace { relative, path, .. } = action {
             let installed = afc.file_size(path).with_context(|| format!("installed asset {path} is unreadable"))?;

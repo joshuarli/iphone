@@ -261,7 +261,7 @@ pub fn session(
     inserts: &[TrackWire<'_>],
 ) -> Result<Vec<u8>> {
     let mut operations = vec![db_update(identity)];
-    let mut seen = std::collections::BTreeSet::new();
+    let mut seen = std::collections::HashSet::new();
     for id in deletes {
         ensure!(*id != 0 && seen.insert(*id), "invalid or duplicate delete target {id}");
         operations.push(dict([("operation", "delete_track".into()), ("pid", (*id as i64).into())]));
@@ -279,7 +279,7 @@ pub fn session(
 
 #[cfg(test)]
 pub fn delete_many(identity: CatalogIdentity, sync_ids: &[u64], timestamp: SystemTime) -> Result<Vec<u8>> {
-    let mut seen = std::collections::BTreeSet::new();
+    let mut seen = std::collections::HashSet::new();
     let mut operations = vec![db_update(identity)];
     for id in sync_ids {
         ensure!(*id != 0 && seen.insert(*id), "invalid or duplicate delete target {id}");
