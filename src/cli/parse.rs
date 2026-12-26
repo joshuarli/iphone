@@ -7,7 +7,7 @@ use crate::cli::{
     HidAction, SettingsAction, ShortcutsAction, SpringboardAction, SyncTarget,
 };
 use lexopt::{Arg, Parser};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;
 
@@ -26,8 +26,8 @@ enum Level {
 
 #[derive(Default)]
 struct ParseState {
-    values: BTreeMap<OptionId, Vec<OsString>>,
-    flags: BTreeSet<OptionId>,
+    values: HashMap<OptionId, Vec<OsString>>,
+    flags: HashSet<OptionId>,
     positionals: Vec<OsString>,
     path: Vec<&'static str>,
     leaf: Option<CommandId>,

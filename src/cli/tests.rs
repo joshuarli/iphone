@@ -5,7 +5,7 @@ use super::{
 use crate::cli::command::{BIN, CommandId, CommandSpec, OptionId, OptionSpec};
 use crate::cli::error::ParseError;
 use crate::cli::parse::Invocation;
-use std::collections::BTreeSet;
+use std::collections::HashSet;
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -499,16 +499,16 @@ fn non_utf8_values_are_rejected_before_dispatch() {
 #[test]
 fn metadata_is_complete_and_collision_free() {
     let specs = all_specs();
-    let mut command_ids = BTreeSet::new();
-    let mut option_ids = BTreeSet::new();
+    let mut command_ids = HashSet::new();
+    let mut option_ids = HashSet::new();
     for spec in &specs {
         assert!(command_ids.insert(spec.id), "duplicate command id {:?}", spec.id);
         assert!(!spec.about.is_empty(), "{} has no description", spec.name);
         assert!(!spec.examples.is_empty(), "{} has no example", spec.name);
-        let mut longs = BTreeSet::new();
-        let mut shorts = BTreeSet::new();
-        let mut names = BTreeSet::new();
-        let mut positionals = BTreeSet::new();
+        let mut longs = HashSet::new();
+        let mut shorts = HashSet::new();
+        let mut names = HashSet::new();
+        let mut positionals = HashSet::new();
         for option in &spec.options {
             assert!(longs.insert(option.long), "duplicate long option --{}", option.long);
             if let Some(short) = option.short {
@@ -599,7 +599,7 @@ fn docs_match_generated_help() {
             assert!(docs.contains(positional.name), "docs/cli.md omits {}", positional.name);
         }
     }
-    let mut seen = std::collections::BTreeSet::new();
+    let mut seen = HashSet::new();
     for line in generated.lines().filter(|line| line.starts_with("  iphone ")) {
         let example = line.trim();
         assert!(seen.insert(example), "help repeats the example {example:?}");

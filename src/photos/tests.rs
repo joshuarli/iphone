@@ -211,6 +211,26 @@ fn case_and_unicode_collisions_are_conflicts() {
 }
 
 #[test]
+fn collision_diagnostics_follow_source_order() {
+    let version = Version { size: 1, mtime_ns: 2, birthtime_ns: 3 };
+    let resources = ["100APPLE/IMG.JPG", "../bad", "100APPLE/img.jpg", "100APPLE/é.JPG", "100APPLE/e\u{301}.jpg"]
+        .into_iter().map(|relative| Resource {
+            relative: relative.to_owned(), source_path: relative.to_owned(), version: version.clone(),
+        }).collect();
+    let enumeration = Enumeration { resources, errors: Vec::new() };
+    let mut source = FakeSource::default();
+    for _ in 0..8 {
+        let plan = plan::build(&mut source, &enumeration, &ExportState::default(), "synthetic", Path::new("/unused"), false).unwrap();
+        let relatives: Vec<_> = plan.actions.iter().map(|action| match action {
+            Action::Conflict { relative, .. } => relative.as_str(),
+            _ => panic!("expected a conflict"),
+        }).collect();
+        assert_eq!(relatives, ["../bad", "100APPLE/IMG.JPG", "100APPLE/img.jpg", "100APPLE/é.JPG", "100APPLE/e\u{301}.jpg"]);
+        assert_eq!(plan.conflicts, 5);
+    }
+}
+
+#[test]
 fn locally_modified_export_is_preserved() {
     let root = tempdir("modified");
     let destination = root.join("destination");

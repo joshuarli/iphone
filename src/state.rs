@@ -175,6 +175,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn device_state_json_is_sorted_and_round_trips() {
+        let mut state = State { version: VERSION, ..Default::default() };
+        state.devices.insert("z".into(), DeviceState::default());
+        state.devices.insert("a".into(), DeviceState::default());
+        let expected = br#"{"version":1,"devices":{"a":{"source_root":"","library_id":"","files":{},"pending":null},"z":{"source_root":"","library_id":"","files":{},"pending":null}}}"#;
+        let encoded = serde_json::to_vec(&state).unwrap();
+        assert_eq!(encoded, expected);
+        let decoded: State = serde_json::from_slice(&encoded).unwrap();
+        assert_eq!(serde_json::to_vec(&decoded).unwrap(), expected);
+    }
+
+    #[test]
     fn pending_only_settles_on_a_noop_plan() {
         let mut state = DeviceState {
             pending: Some(PendingSession {

@@ -305,7 +305,7 @@ fn walk(
 }
 
 fn check_duplicate_paths(files: &[SourceFile]) -> Result<()> {
-    let mut seen = std::collections::BTreeSet::new();
+    let mut seen = std::collections::HashSet::new();
     for file in files {
         ensure!(seen.insert(&file.relative_path), "duplicate source path {}", file.relative_path);
     }

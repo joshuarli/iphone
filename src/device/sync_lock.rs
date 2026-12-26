@@ -117,7 +117,7 @@ mod tests {
 
     #[derive(Default)]
     struct Fake {
-        files: std::collections::BTreeSet<String>,
+        files: std::collections::HashSet<String>,
         lock_failures: usize,
         events: Vec<String>,
     }
