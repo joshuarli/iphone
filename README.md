@@ -119,7 +119,7 @@ in [docs/cli.md](docs/cli.md). A bare `iphone` prints the same help.
 
 For archive layout, state, media coverage, verification behavior and hardware
 results, see [docs/architecture.md](docs/architecture.md) and
-[docs/testing.md](docs/testing.md). Deferred work is in [TODO.md](TODO.md).
+[docs/testing.md](docs/testing.md). Deferred work is in [work/tickets](work/tickets).
 
 ## License
 

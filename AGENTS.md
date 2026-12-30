@@ -18,5 +18,5 @@ Topics: [CLI](docs/cli.md), [architecture](docs/architecture.md),
 [build](docs/build.md), [validation and hardware status](docs/testing.md),
 [upstream provenance](UPSTREAM.md),
 [audio fixtures](tests/fixtures/AUDIO_FIXTURES.md),
-[deferred work](TODO.md) and the
+[deferred work](work/tickets) and the
 [roadmap](docs/roadmap.md). Resume it with "resume the roadmap".
