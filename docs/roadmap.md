@@ -134,7 +134,7 @@ supplies the service port.
 ### Reference
 
 - The accepted slices are WIFI-1, WIFI-2 and WIFI-4; WIFI-3, WIFI-5 and WIFI-6
-  remain filed as IMS-6, IMS-8 and IMS-9 in `TODO.md`.
+  remain filed as IMS-6, IMS-8 and IMS-9 in `work/tickets/`.
 - The recorded failure and retry condition remain in **Photos metadata → Blocked**.
 - Revised source assessment in this repository's review at `d321f73`; the
   heartbeat diagnosis and the iOS 27 pairing route come from the owner's
